@@ -136,20 +136,6 @@ export async function openEditor(root, ctx, spec) {
 
 // ===== 画面の部品（いくつかのページで使う） =====
 
-// ↑↓ボタン（キーボードやドラッグしにくいときの並び替え）
-export function moveButtons(arr, i, name, after) {
-  const move = (d) => {
-    const j = i + d;
-    if (j < 0 || j >= arr.length) return;
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-    after();
-  };
-  return h("span", { class: "move" }, [
-    h("button", { type: "button", class: "btn btn--small", disabled: i === 0, "aria-label": `${name || ""} を前へ`, onclick: () => move(-1) }, "↑"),
-    h("button", { type: "button", class: "btn btn--small", disabled: i === arr.length - 1, "aria-label": `${name || ""} を後ろへ`, onclick: () => move(1) }, "↓"),
-  ]);
-}
-
 // 1行の入力欄（入力のたびに obj[key] を書き換えて onInput() を呼ぶ）
 let fieldSeq = 0;
 export function textField(obj, key, label, { hint, required = false, textarea = false, rows = 4, onInput, placeholder } = {}) {

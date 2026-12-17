@@ -4,7 +4,7 @@
 import { parse, stringify } from "../../vendor/yaml.js";
 import { h } from "../ui.js";
 import { openDialog, confirmDialog } from "../dialog.js";
-import { openEditor, moveButtons } from "../editor.js";
+import { openEditor } from "../editor.js";
 import { thumb, fileToJpeg, cropImage, newImagePath, loadSiteImage, siteImageUrl } from "../images.js";
 import { sortable } from "../sortable.js";
 import { JOIN, TIMELINE_SIZES, GALLERY_SIZES, toSitePunctuation, renderTimeline, renderGallery } from "../render/events.js";
@@ -96,7 +96,6 @@ function drawTimeline() {
           h("span", { class: "card__text" }, ev.text_ja),
         ]),
         h("div", { class: "card__tools" }, [
-          moveButtons(state.events, i, ev.title_ja, changed),
           h("button", { type: "button", class: "btn btn--small", onclick: () => editEvent(i) }, "編集"),
           h("button", { type: "button", class: "btn btn--small btn--danger", onclick: () => removeEvent(i) }, "削除"),
         ]),
@@ -262,7 +261,6 @@ function photoGrid(arr, sizes, plain, after) {
           ),
         ]),
         h("div", { class: "photo__tools" }, [
-          moveButtons(arr, i, p.alt, after),
           h("button", { type: "button", class: "btn btn--small", onclick: () => crop(p, after) }, "切り抜く"),
           h("button", {
             type: "button",
