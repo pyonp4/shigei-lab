@@ -23,7 +23,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const langButtons = root.querySelectorAll("[data-preview-lang]");
   const STORE = "newsPreview";
 
-  const ALLOWED_TAGS = ["p", "br", "strong", "b", "em", "i", "a", "ul", "ol", "li", "h1", "h2", "h3", "h4", "blockquote",
+  const ALLOWED_TAGS = ["p", "br", "strong", "b", "em", "i", "a", "ul", "ol", "li", "h1", "h2", "h3", "h4", "blockquote", "u", "s", "del", "mark", "code",
     "table", "thead", "tbody", "tr", "th", "td", "img"];
   const NEW_TAB = { ja: "（新しいタブで開きます）", en: "(opens in a new tab)" };
 

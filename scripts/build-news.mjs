@@ -26,14 +26,15 @@ const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
 const toSitePunctuation = (text) => text.replace(/、/g, "，").replace(/。/g, "．");
 
 // 本文（Pages CMS のリッチテキスト．Markdown で保存される）を，サイトに出す HTML にする
-//  - 使ってよいタグだけを残す（<script> や onclick などは消える）
+//  - 使ってよいタグだけを残す（<script> や onclick などは消える）．下線・取り消し線・マーカー・コードは使える
+//    文字の色・大きさはサイトのデザインをそろえるため使わない（文字だけ残り，色・大きさは消える）
 //  - 表は情報の表（info-table）にし，各行の1列目を項目（th）にする．Markdown の表の1行目（見出し行）も普通の行として扱う
 //  - 1つだけ置いた画像は，横幅いっぱいの写真（<figure>）にし，縦横のサイズを付ける
 //  - 外部リンクは新しいタブで開く．日本語の本文は「、」「。」を「，」「．」に直す
 const renderBody = (markdown, lang, where, errors) => {
   const raw = marked.parse(markdown, { gfm: true, breaks: false });
   const clean = sanitizeHtml(raw, {
-    allowedTags: ["p", "br", "strong", "b", "em", "i", "a", "ul", "ol", "li", "h1", "h2", "h3", "h4", "blockquote",
+    allowedTags: ["p", "br", "strong", "b", "em", "i", "a", "ul", "ol", "li", "h1", "h2", "h3", "h4", "blockquote", "u", "s", "del", "mark", "code",
       "table", "thead", "tbody", "tr", "th", "td", "img"],
     allowedAttributes: { a: ["href"], img: ["src", "alt"] },
     allowedSchemes: ["http", "https", "mailto"],
