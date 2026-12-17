@@ -54,7 +54,7 @@ export async function render(main) {
 }
 
 function draw(body, s) {
-  const visitsUp = s.prev ? Math.round(((s.totals.visits - s.prev.visits) / Math.max(1, s.prev.visits)) * 100) : null;
+  const visitsUp = s.prev?.visits ? Math.round(((s.totals.visits - s.prev.visits) / Math.max(1, s.prev.visits)) * 100) : null;
   const perVisit = s.totals.visits ? s.totals.views / s.totals.visits : 0;
   const best = s.daily.reduce((a, d) => (d.visits > a.visits ? d : a), s.daily[0]);
 
@@ -68,7 +68,7 @@ function draw(body, s) {
     h("div", { class: "kpi" }, [
       h("p", { class: "kpi__label" }, "ページの表示回数"),
       h("p", { class: "kpi__value" }, [fmt(s.totals.views), h("span", { class: "kpi__unit" }, "回")]),
-      h("p", { class: "kpi__sub" }, s.prev ? deltaText(Math.round(((s.totals.views - s.prev.views) / Math.max(1, s.prev.views)) * 100), s.days) : ""),
+      h("p", { class: "kpi__sub" }, s.prev?.views ? deltaText(Math.round(((s.totals.views - s.prev.views) / Math.max(1, s.prev.views)) * 100), s.days) : ""),
     ]),
     h("div", { class: "kpi" }, [
       h("p", { class: "kpi__label" }, "1回の訪問で見たページ"),
@@ -149,7 +149,7 @@ function mergeBy(rows) {
 }
 
 function deltaText(pct, days) {
-  if (pct === null || pct === undefined || !Number.isFinite(pct)) return `前の${days}日間の数字はありません`;
+  if (pct === null || pct === undefined || !Number.isFinite(pct)) return `前の${days}日間は記録がありません`;
   if (pct === 0) return `前の${days}日間と変わらず`;
   return h("span", { class: `delta ${pct > 0 ? "delta--up" : "delta--down"}` }, [
     icon(pct > 0 ? "arrowUp" : "arrowDown", { size: 14 }),

@@ -166,7 +166,7 @@ export async function render(main, ctx) {
               { class: "activity" },
               list.map((c) =>
                 h("li", {}, [
-                  c.avatar ? h("img", { src: c.avatar, alt: "", width: 28, height: 28 }) : h("span", { class: "activity__noimg", "aria-hidden": "true" }, (c.name || "?").slice(0, 1)),
+                  c.avatar ? h("img", { src: c.avatar, alt: "", width: 28, height: 28 }) : h("span", { class: "activity__noimg", "aria-hidden": "true" }, initial(c.name)),
                   h("div", {}, [
                     h("p", { class: "activity__what" }, c.url ? h("a", { href: c.url, target: "_blank", rel: "noopener" }, commitText(c.message)) : commitText(c.message)),
                     h("p", { class: "activity__meta" }, `${c.name}・${ago(c.date)}`),
@@ -195,7 +195,11 @@ export async function render(main, ctx) {
         stat.textContent = a;
         sub.textContent = b;
       },
-      () => (stat.textContent = "読み込めませんでした")
+      (e) => {
+        // まだファイルがない（その変更が main に取り込まれていない）とき
+        stat.textContent = e.status === 404 ? "まだありません" : "読み込めませんでした";
+        if (e.status === 404) sub.textContent = "サイトの担当者が準備中です";
+      }
     );
   };
   card("#/news", "news", "ラボニュース", news, (items) => [`${fmt(items.length)}件`, items[0] ? `新しいもの：${items[0].date.replaceAll("-", ".")}` : ""]);
@@ -217,7 +221,8 @@ function fillKpi(tile, value, unit, sub, demo) {
 
 // 前の期間との比べ（矢印と文字で示す．色だけに頼らない）
 function delta(now, prev, days) {
-  if (!prev) return h("span", {}, `前の${days}日間の数字はありません`);
+  if (prev === undefined || prev === null) return h("span", {}, `前の${days}日間の数字はありません`);
+  if (!prev) return h("span", {}, `前の${days}日間は記録がありません`);
   const pct = Math.round(((now - prev) / prev) * 100);
   const up = pct > 0;
   const flat = pct === 0;
@@ -253,6 +258,7 @@ const commitText = (m) => m.replace(/^\w+:/, "").replace(/（編集画面から�
 
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
+const initial = (name) => ([...String(name || "")].find((ch) => /[\p{L}\p{N}]/u.test(ch)) || "?").toUpperCase();
 const clip = (s, n) => (String(s).length > n ? `${String(s).slice(0, n)}…` : String(s));
 function ago(iso) {
   const min = Math.round((Date.now() - Date.parse(iso)) / 60000);
