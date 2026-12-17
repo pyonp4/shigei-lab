@@ -216,3 +216,32 @@ textarea { resize: vertical; line-height: 1.6; }
   .row--add { grid-template-columns: minmax(0, 1fr) auto; }
   .row--add > input { grid-column: auto; }
 }
+
+/* メンバー */
+.avatar { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; overflow: hidden; background: var(--accent-light); color: var(--accent-dark); font-weight: 700; flex: none; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar--large { width: 120px; height: 120px; font-size: 40px; }
+.row--member { grid-template-columns: auto auto minmax(0, 1fr) auto; padding: 6px 10px 6px 0; }
+.row__link { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; color: inherit; text-decoration: none; padding: 4px; border-radius: 6px; }
+.row__link:hover strong { text-decoration: underline; }
+.row__sub { width: 100%; color: var(--text-sub); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel__head .badge { margin-left: 8px; }
+.photo-edit { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 8px; }
+.photo-edit .chips { margin: 0; }
+.role-groups { display: grid; gap: 8px; }
+.role-group { display: grid; grid-template-columns: 8em minmax(0, 1fr); align-items: center; gap: 8px; }
+.role-group__label { font-size: 14px; color: var(--text-sub); }
+.role-group .chips { margin: 0; }
+.blocks { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
+.block { padding: 8px 12px 4px 4px; background: var(--bg-sub); border: 1px solid var(--line); border-radius: 10px; }
+.block__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-bottom: 4px; }
+.block .cols { padding-left: 40px; }
+.panel--danger { border-color: #f1c6c2; }
+@media (max-width: 720px) {
+  .row--member { grid-template-columns: auto auto minmax(0, 1fr); }
+  .row--member .row__tools { grid-column: 3; }
+  .role-group { grid-template-columns: 1fr; }
+  .block .cols { padding-left: 8px; }
+  .block__head { grid-template-columns: auto minmax(0, 1fr); }
+  .block__head .row__tools { grid-column: 1 / -1; justify-content: flex-start; }
+}

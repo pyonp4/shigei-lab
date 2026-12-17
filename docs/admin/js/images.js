@@ -117,7 +117,7 @@ const RATIOS = [
 ];
 
 // 写真を切り抜く．決定したら縮めた JPEG（{ dataUrl, base64, width, height }），やめたら null
-export async function cropImage(src, preview) {
+export async function cropImage(src, preview, { ratio = NaN } = {}) {
   const [Cropper, img] = await Promise.all([loadCropper(), loadSiteImage(src, preview)]);
   const stage = h("div", { class: "crop-stage" }, img);
   let cropper;
@@ -127,7 +127,7 @@ export async function cropImage(src, preview) {
       {
         type: "button",
         class: "chip",
-        "aria-pressed": i === 0 ? "true" : "false",
+        "aria-pressed": Object.is(r.value, ratio) || r.value === ratio ? "true" : "false",
         onclick: (e) => {
           ratioButtons.forEach((b) => b.setAttribute("aria-pressed", "false"));
           e.currentTarget.setAttribute("aria-pressed", "true");
@@ -147,7 +147,7 @@ export async function cropImage(src, preview) {
       stage,
     ],
     onOpen: () => {
-      cropper = new Cropper(img, { viewMode: 1, autoCropArea: 1, background: false, responsive: true });
+      cropper = new Cropper(img, { viewMode: 1, autoCropArea: 1, background: false, responsive: true, aspectRatio: ratio });
     },
     actions: [
       { label: "やめる", value: null },

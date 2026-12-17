@@ -2,14 +2,16 @@
 //
 // openEditor(main, ctx, {
 //   file,                     … 編集するファイル（例：content/careers.yml）
-//   title, lead,              … 見出しと説明
+//   title, lead,              … 見出しと説明（heading(model) を渡すと，見出しをデータから作る）
 //   load(text),               … ファイルの文字 → 編集するデータ（model）
 //   serialize(model),         … model → ファイルの文字（保存する中身．変更があるかもこれで比べる）
 //   validate(model),          … 保存できない理由の一覧（なければ []）
 //   draw(model, ed),          … 画面の中身（要素の配列）．ed.changed() で描き直し，ed.refresh() で保存の帯だけ更新
 //   preview(model),           … （任意）サイトでの見え方の HTML（<div class="container article"> の中身）
 //   extraFiles(model),        … （任意）一緒に保存するファイル（写真など）[{ path, base64 }]
-//   afterSave(model),         … （任意）保存できた後の片付け
+//   extraExpect(model),       … （任意）一緒に保存するファイルの「読んだときの版」{ path: sha }（ほかの人の保存と衝突しないか確かめる）
+//   afterSave(model),         … （任意）保存できた後の片付け（await する）
+//   newText,                  … （任意）新しく作るとき：まだないファイルの最初の中身（読み込まず，保存のときにファイルがまだないことを確かめる）
 //   message,                  … コミットの説明（例：就職先を更新する）
 // })
 import { readFile, commit, ConflictError } from "./github.js";
@@ -17,7 +19,7 @@ import { h } from "./ui.js";
 import { openDialog } from "./dialog.js";
 
 export async function openEditor(root, ctx, spec) {
-  const { text, sha } = await readFile(spec.file);
+  const { text, sha } = spec.newText !== undefined ? { text: spec.newText, sha: null } : await readFile(spec.file);
   const ed = {
     model: spec.load(text),
     sha,
@@ -33,12 +35,13 @@ export async function openEditor(root, ctx, spec) {
   };
   ed.savedText = spec.serialize(ed.model);
   window.onbeforeunload = () => (ed.isDirty() ? true : undefined);
+  window.adminIsDirty = () => ed.isDirty(); // 編集画面の中でほかのページへ移るときの確認に使う（app.js）
 
   function draw() {
     const dirty = ed.isDirty();
     root.replaceChildren(
-      h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "編集画面のトップ"), ` ＞ ${spec.title}`]),
-      h("h1", {}, spec.title),
+      h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "編集画面のトップ"), ...(spec.crumbs || []).flatMap(([label, href]) => [" ＞ ", h("a", { href }, label)]), ` ＞ ${spec.title}`]),
+      h("h1", {}, spec.heading ? spec.heading(ed.model) : spec.title),
       spec.lead ? h("p", { class: "lead" }, spec.lead) : null,
       ...spec.draw(ed.model, ed),
       h("div", { class: `savebar${dirty ? " is-dirty" : ""}` }, [
@@ -105,10 +108,10 @@ export async function openEditor(root, ctx, spec) {
     try {
       await commit(`update:${spec.message}（編集画面から．${ctx.user.login}）`, {
         files: [{ path: spec.file, text }, ...(spec.extraFiles ? spec.extraFiles(ed.model) : [])],
-        expect: { [spec.file]: ed.sha },
+        expect: { [spec.file]: ed.sha, ...(spec.extraExpect ? spec.extraExpect(ed.model) : {}) },
       });
       ed.savedText = text;
-      spec.afterSave?.(ed.model);
+      await spec.afterSave?.(ed.model);
       ed.sha = (await readFile(spec.file)).sha;
       ctx.toast("保存しました．1〜2分でサイトに反映されます．");
       ed.changed();
@@ -116,7 +119,7 @@ export async function openEditor(root, ctx, spec) {
       if (e instanceof ConflictError) {
         await openDialog({
           title: "保存できませんでした",
-          body: h("p", {}, `この画面を開いた後に，ほかの人が${spec.title}を保存しています．ページを再読み込みして，最新の内容からやり直してください（今の変更は消えます）．`),
+          body: h("p", {}, `この画面を開いた後に，ほかの人が同じところを保存しています（${e.message}）．ページを再読み込みして，最新の内容からやり直してください（今の変更は消えます）．`),
         });
       } else {
         ctx.toast(`保存できませんでした：${e.message}`, { error: true });

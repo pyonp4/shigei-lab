@@ -5,8 +5,8 @@ import { h, toast } from "./ui.js";
 
 // 編集できるページ（ready: false のものは準備中）
 const SECTIONS = [
-  { id: "news", label: "ラボニュース", text: "ニュースの追加・編集．詳細ページの本文も書ける", ready: false },
-  { id: "members", label: "メンバー", text: "メンバーの追加・編集・並び替え，学年の変更", ready: false },
+  { id: "news", label: "ラボニュース", text: "ニュースの追加・編集．詳細ページの本文も書ける", ready: true },
+  { id: "members", label: "メンバー", text: "メンバーの追加・編集・並び替え，学年の変更", ready: true },
   { id: "careers", label: "就職先", text: "期間ごとの就職先の追加・並び替え", ready: true },
   { id: "events", label: "行事紹介", text: "行事と写真の追加・並び替え，写真の大きさや切り抜き", ready: true },
 ];
@@ -75,7 +75,18 @@ function showError(e) {
   );
 }
 
+// 保存していない変更があるのにほかのページへ移ろうとしたら確かめる
+let currentHash = location.hash;
 async function route() {
+  if (location.hash === currentHash && main.dataset.loaded) return;
+  if (window.adminIsDirty?.() && !confirm("保存していない変更があります．保存せずに移動しますか？")) {
+    history.replaceState(null, "", currentHash || "#/");
+    return;
+  }
+  window.adminIsDirty = null;
+  window.onbeforeunload = null;
+  currentHash = location.hash;
+  main.dataset.loaded = "1";
   const id = location.hash.replace(/^#\/?/, "").split("/")[0];
   const section = SECTIONS.find((s) => s.id === id && s.ready);
   if (!section) return showHome();
@@ -83,7 +94,7 @@ async function route() {
   main.replaceChildren(h("p", { class: "loading" }, "読み込み中です…"));
   try {
     const mod = await import(`./sections/${section.id}.js`);
-    await mod.render(main, { user, toast, params: location.hash.split("/").slice(2) });
+    await mod.render(main, { user, toast, params: location.hash.split("/").slice(2).map(decodeURIComponent) });
   } catch (e) {
     showError(e);
   }
