@@ -1,4 +1,4 @@
-// content/members/*.md（メンバー1人が1ファイル。Pages CMS の「メンバー」から追加・編集する）を確かめ、
+// content/members.yml（メンバーの一覧。Pages CMS の「メンバー」から追加・編集・並び替えする）を確かめ、
 // docs/members.html の自動で作る部分（members:faculty と members:students の印の間）を作り直す
 //
 //   npm run build:members   … members.html を作り直す（GitHub Actions が保存のたびに自動で実行する）
@@ -6,11 +6,11 @@
 //
 // 問題が1つでもあれば members.html は書き換えずに失敗にする
 // できあがるのはふつうの HTML なので、JavaScript が動かない環境でも表示され、名前を押すとプロフィールが開く（js/main.js の setupDialogs）
-import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 
-const SRC = "content/members";
+const SRC = "content/members.yml";
 const PAGE = "docs/members.html";
 const SITE = "docs";
 const checkOnly = process.argv.includes("--check");
@@ -38,25 +38,22 @@ const isSafeUrl = (url) => isExternal(url) || /^[\w-]+\.html(#[\w-]*)?$/.test(ur
 const errors = [];
 const members = [];
 
-for (const file of readdirSync(SRC).filter((f) => f.endsWith(".md")).sort()) {
-  const where = `${SRC}/${file}`;
-  const text = readFileSync(join(SRC, file), "utf8").replace(/^﻿/, "");
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!m) {
-    errors.push(`${where}: 先頭の --- で囲まれた部分がありません`);
-    continue;
-  }
-  let d;
-  try {
-    d = parse(m[1]) ?? {};
-  } catch (e) {
-    errors.push(`${where}: 読み取れません（${e.message.split("\n")[0]}）`);
-    continue;
-  }
+let list = [];
+try {
+  const data = parse(readFileSync(SRC, "utf8").replace(/^\uFEFF/, "")) ?? {};
+  list = Array.isArray(data.members) ? data.members : [];
+} catch (e) {
+  console.error(`${SRC} を読み取れません（${e.message.split("\n")[0]}）`);
+  process.exit(1);
+}
+
+// 一覧の順番が，同じグループの中での表示の順番になる
+for (const [index, raw] of list.entries()) {
+  const d = raw && typeof raw === "object" ? raw : {};
+  const where = `${SRC} の${index + 1}人目（${str(d.name) || "名前なし"}）`;
 
   const member = {
-    file,
-    id: file.replace(/\.md$/, "").replace(/[^\w-]/g, "-"),
+    id: `member-${String(index + 1).padStart(2, "0")}`,
     name: str(d.name),
     name_en: str(d.name_en),
     group: str(d.group),
@@ -115,11 +112,10 @@ if (errors.length) {
   process.exit(1);
 }
 
-// グループごとに，登録した順（ファイル名の順．Pages CMS で追加した人はファイル名に作った日時が入るので，そのグループの最後に並ぶ）
+// グループごとに，一覧（content/members.yml）に書いてある順に並べる
 const byGroup = {};
 Object.keys(GROUPS).forEach((g) => (byGroup[g] = []));
 members.forEach((mb) => byGroup[mb.group].push(mb));
-Object.values(byGroup).forEach((list) => list.sort((a, b) => a.file.localeCompare(b.file)));
 
 const indent = (html, n) =>
   html
