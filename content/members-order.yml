@@ -1,0 +1,19 @@
+# メンバーの並び順（Pages CMS の「メンバーの並び順」で並び替える．同じ役職・学年のグループの中は，この順番でサイトに並ぶ．メンバーの名前で書く．ここにない人は，そのグループの最後に並ぶ）
+order:
+  - member: 重井 徳貴
+  - member: 中村 喜寛
+  - member: LI SHIJIA
+  - member: SUO TIANZHANG
+  - member: 江藤 遥香
+  - member: 川崎 はな
+  - member: 日向 洸太
+  - member: 山下 旺亮
+  - member: 石丸 隆稀
+  - member: 尾曲 軍将
+  - member: 川越 悠世
+  - member: 山田 智輝
+  - member: 出永 貴之
+  - member: 石井 幸多
+  - member: 川上 生吹
+  - member: 黒木 勘太郎
+  - member: 山田 滉

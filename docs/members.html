@@ -90,13 +90,12 @@
     <section class="section">
       <div class="container">
         <h2 class="section-title" data-en="Faculty &amp; Staff">教員・スタッフ</h2>
-        <!-- 写真を用意したら .member-photo の中を <img src="images/xxx.jpg" alt=""> に差し替える
-             名前を押すと下の <dialog>（id は aria-controls と同じ）が開く -->
+        <!-- members:faculty:start（ここから members:faculty:end までは scripts/build-members.mjs が自動で作る．直接書き換えず，Pages CMS の「メンバー」で編集する） -->
         <ul class="member-grid">
           <li class="member-card">
             <div class="member-photo" aria-hidden="true">重</div>
             <div class="member-body">
-              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-shigei">重井 徳貴</button>
+              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-member-01">重井 徳貴</button>
               <span class="member-role" data-en="Professor">教授</span>
             </div>
           </li>
@@ -109,12 +108,12 @@
           </li>
         </ul>
 
-        <!-- 重井先生のプロフィール（名前を押すと開く） -->
-        <dialog class="profile-dialog" id="profile-shigei" aria-labelledby="profile-shigei-name">
+        <!-- プロフィール（名前を押すと開く） -->
+        <dialog class="profile-dialog" id="profile-member-01" aria-labelledby="profile-member-01-name">
           <div class="profile-dialog__inner">
             <button type="button" class="profile-dialog__close" data-dialog-close><span data-en="Close">閉じる</span></button>
             <span class="member-role" data-en="Professor">教授</span>
-            <h3 class="faculty-name" id="profile-shigei-name">重井 徳貴<span class="faculty-name__en">SHIGEI Noritaka</span></h3>
+            <h3 class="faculty-name" id="profile-member-01-name">重井 徳貴<span class="faculty-name__en">SHIGEI Noritaka</span></h3>
             <dl class="faculty-data">
               <div>
                 <dt data-en="Affiliation">所属</dt>
@@ -135,10 +134,11 @@
             </dl>
             <ul class="faculty-links">
               <li><a class="btn btn--outline btn--ext" href="https://ris.kuas.kagoshima-u.ac.jp/html/100005060_ja.html" target="_blank" rel="noopener"><span data-en="Researcher Database (Kagoshima University)">研究者総覧（鹿児島大学）</span><span class="visually-hidden" data-en="(opens in a new tab)">（新しいタブで開きます）</span></a></li>
-              <li><a class="btn btn--outline btn--ext" href="https://researchmap.jp/read0092816" target="_blank" rel="noopener"><span data-en="researchmap">researchmap</span><span class="visually-hidden" data-en="(opens in a new tab)">（新しいタブで開きます）</span></a></li>
+              <li><a class="btn btn--outline btn--ext" href="https://researchmap.jp/read0092816" target="_blank" rel="noopener"><span>researchmap</span><span class="visually-hidden" data-en="(opens in a new tab)">（新しいタブで開きます）</span></a></li>
             </ul>
           </div>
         </dialog>
+        <!-- members:faculty:end -->
       </div>
     </section>
 
@@ -146,8 +146,7 @@
     <section class="section section--sub">
       <div class="container">
         <h2 class="section-title" data-en="Students">学生</h2>
-        <!-- 学年ごとに見出し（h3）と一覧（ul）を置く。人数が変わったら見出しの「○名」も直す
-             写真を用意したら .member-photo の中を <img src="images/xxx.jpg" alt=""> に差し替える -->
+        <!-- members:students:start（ここから members:students:end までは scripts/build-members.mjs が自動で作る．直接書き換えず，Pages CMS の「メンバー」で編集する） -->
         <!-- 博士課程と研究生は横に並べる -->
         <div class="member-row">
           <div class="member-group">
@@ -168,7 +167,7 @@
               <li class="member-card">
                 <div class="member-photo" aria-hidden="true">S</div>
                 <div class="member-body">
-                  <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-student-2">SUO TIANZHANG</button>
+                  <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-member-04">SUO TIANZHANG</button>
                   <span class="member-role" data-en="Research Student">研究生</span>
                 </div>
               </li>
@@ -181,14 +180,14 @@
           <li class="member-card">
             <div class="member-photo" aria-hidden="true">江</div>
             <div class="member-body">
-              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-student-3">江藤 遥香</button>
+              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-member-05">江藤 遥香</button>
               <span class="member-role">M2</span>
             </div>
           </li>
           <li class="member-card">
             <div class="member-photo" aria-hidden="true">川</div>
             <div class="member-body">
-              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-student-4">川崎 はな</button>
+              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-member-06">川崎 はな</button>
               <span class="member-role">M2</span>
             </div>
           </li>
@@ -202,7 +201,7 @@
           <li class="member-card">
             <div class="member-photo" aria-hidden="true">山</div>
             <div class="member-body">
-              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-student-6">山下 旺亮</button>
+              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-member-08">山下 旺亮</button>
               <span class="member-role">M2</span>
             </div>
           </li>
@@ -245,7 +244,7 @@
           <li class="member-card">
             <div class="member-photo" aria-hidden="true">出</div>
             <div class="member-body">
-              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-student-11">出永 貴之</button>
+              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-member-13">出永 貴之</button>
               <span class="member-role">B4</span>
             </div>
           </li>
@@ -266,7 +265,7 @@
           <li class="member-card">
             <div class="member-photo" aria-hidden="true">黒</div>
             <div class="member-body">
-              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-student-14">黒木 勘太郎</button>
+              <button type="button" class="member-name member-name--button" aria-haspopup="dialog" aria-controls="profile-member-16">黒木 勘太郎</button>
               <span class="member-role">B4</span>
             </div>
           </li>
@@ -278,29 +277,26 @@
             </div>
           </li>
         </ul>
-      </div>
 
-        <!-- 学生のプロフィール（名前を押すと開く。id は各カードの aria-controls と同じ）
-             研究テーマも出身地・出身校もない人はプロフィールを作らず，カードの名前を <p class="member-name"> にする
-             研究テーマは研究ページへのリンクにする。出身地・出身校は本人の了承を得てから書く。書かない人はその <div> ごと消してよい -->
-        <dialog class="profile-dialog" id="profile-student-2" aria-labelledby="profile-student-2-name">
+        <!-- プロフィール（名前を押すと開く） -->
+        <dialog class="profile-dialog" id="profile-member-04" aria-labelledby="profile-member-04-name">
           <div class="profile-dialog__inner">
             <button type="button" class="profile-dialog__close" data-dialog-close><span data-en="Close">閉じる</span></button>
             <span class="member-role" data-en="Research Student">研究生</span>
-            <h3 class="faculty-name" id="profile-student-2-name">SUO TIANZHANG</h3>
+            <h3 class="faculty-name" id="profile-member-04-name">SUO TIANZHANG</h3>
             <dl class="faculty-data">
               <div>
                 <dt data-en="Research theme">研究テーマ</dt>
-                <dd data-en="Localization with Visual SLAM">Visual SLAM による自己位置推定</dd><!-- 非表示中：再表示するときは <a href="research3.html"> のリンクに戻す -->
+                <dd data-en="Localization with Visual SLAM">Visual SLAM による自己位置推定</dd>
               </div>
             </dl>
           </div>
         </dialog>
-        <dialog class="profile-dialog" id="profile-student-3" aria-labelledby="profile-student-3-name">
+        <dialog class="profile-dialog" id="profile-member-05" aria-labelledby="profile-member-05-name">
           <div class="profile-dialog__inner">
             <button type="button" class="profile-dialog__close" data-dialog-close><span data-en="Close">閉じる</span></button>
             <span class="member-role">M2</span>
-            <h3 class="faculty-name" id="profile-student-3-name">江藤 遥香</h3>
+            <h3 class="faculty-name" id="profile-member-05-name">江藤 遥香</h3>
             <dl class="faculty-data">
               <div>
                 <dt data-en="Research theme">研究テーマ</dt>
@@ -313,11 +309,11 @@
             </dl>
           </div>
         </dialog>
-        <dialog class="profile-dialog" id="profile-student-4" aria-labelledby="profile-student-4-name">
+        <dialog class="profile-dialog" id="profile-member-06" aria-labelledby="profile-member-06-name">
           <div class="profile-dialog__inner">
             <button type="button" class="profile-dialog__close" data-dialog-close><span data-en="Close">閉じる</span></button>
             <span class="member-role">M2</span>
-            <h3 class="faculty-name" id="profile-student-4-name">川崎 はな</h3>
+            <h3 class="faculty-name" id="profile-member-06-name">川崎 はな</h3>
             <dl class="faculty-data">
               <div>
                 <dt data-en="Research theme">研究テーマ</dt>
@@ -326,11 +322,11 @@
             </dl>
           </div>
         </dialog>
-        <dialog class="profile-dialog" id="profile-student-6" aria-labelledby="profile-student-6-name">
+        <dialog class="profile-dialog" id="profile-member-08" aria-labelledby="profile-member-08-name">
           <div class="profile-dialog__inner">
             <button type="button" class="profile-dialog__close" data-dialog-close><span data-en="Close">閉じる</span></button>
             <span class="member-role">M2</span>
-            <h3 class="faculty-name" id="profile-student-6-name">山下 旺亮</h3>
+            <h3 class="faculty-name" id="profile-member-08-name">山下 旺亮</h3>
             <dl class="faculty-data">
               <div>
                 <dt data-en="Research theme">研究テーマ</dt>
@@ -343,24 +339,24 @@
             </dl>
           </div>
         </dialog>
-        <dialog class="profile-dialog" id="profile-student-11" aria-labelledby="profile-student-11-name">
+        <dialog class="profile-dialog" id="profile-member-13" aria-labelledby="profile-member-13-name">
           <div class="profile-dialog__inner">
             <button type="button" class="profile-dialog__close" data-dialog-close><span data-en="Close">閉じる</span></button>
             <span class="member-role">B4</span>
-            <h3 class="faculty-name" id="profile-student-11-name">出永 貴之</h3>
+            <h3 class="faculty-name" id="profile-member-13-name">出永 貴之</h3>
             <dl class="faculty-data">
               <div>
                 <dt data-en="Research theme">研究テーマ</dt>
-                <dd data-en="Stability assessment of Kumamoto Castle’s stone walls">熊本城石垣の安定性評価</dd><!-- 非表示中：再表示するときは <a href="research5.html"> のリンクに戻す -->
+                <dd data-en="Stability assessment of Kumamoto Castle’s stone walls">熊本城石垣の安定性評価</dd>
               </div>
             </dl>
           </div>
         </dialog>
-        <dialog class="profile-dialog" id="profile-student-14" aria-labelledby="profile-student-14-name">
+        <dialog class="profile-dialog" id="profile-member-16" aria-labelledby="profile-member-16-name">
           <div class="profile-dialog__inner">
             <button type="button" class="profile-dialog__close" data-dialog-close><span data-en="Close">閉じる</span></button>
             <span class="member-role">B4</span>
-            <h3 class="faculty-name" id="profile-student-14-name">黒木 勘太郎</h3>
+            <h3 class="faculty-name" id="profile-member-16-name">黒木 勘太郎</h3>
             <dl class="faculty-data">
               <div>
                 <dt data-en="Research theme">研究テーマ</dt>
@@ -369,6 +365,7 @@
             </dl>
           </div>
         </dialog>
+        <!-- members:students:end -->
       </div>
     </section>
   </main>
