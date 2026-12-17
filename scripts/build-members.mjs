@@ -142,8 +142,8 @@ if (errors.length) {
   process.exit(1);
 }
 
-// 並び順（content/members-order.yml）．ここにない人は，そのグループの最後に（ファイル名の順で）並ぶ
-// もういない人が残っていても無視する
+// 並び順（content/members-order.yml）．メンバーの名前（またはファイルの場所）で書く
+// ここにない人は，そのグループの最後に（ファイル名の順で）並ぶ．もういない人が残っていても無視する
 const rank = new Map();
 if (existsSync(ORDER)) {
   try {
@@ -157,7 +157,7 @@ if (existsSync(ORDER)) {
     process.exit(1);
   }
 }
-const pos = (mb) => (rank.has(mb.path) ? rank.get(mb.path) : Infinity);
+const pos = (mb) => Math.min(rank.get(mb.name) ?? Infinity, rank.get(mb.path) ?? Infinity);
 members.sort((a, b) => pos(a) - pos(b) || a.file.localeCompare(b.file));
 
 const byGroup = {};

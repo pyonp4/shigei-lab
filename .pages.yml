@@ -230,13 +230,18 @@ content:
     fields:
       - name: order
         label: 並び順
+        description: 左の点々をつかんで上下に動かす．行を開くと，その行のメンバーを選び直せる
         type: object
-        list: true
+        list:
+          collapsible:
+            collapsed: true
+            summary: "{index}. {member}"
         fields:
           - name: member
             label: メンバー
             type: reference
             options:
               collection: members
+              value: "{fields.name}"
               label: "{fields.name}（{fields.role}）"
               search: name

@@ -1,19 +1,19 @@
-# メンバーの並び順（Pages CMS の「メンバーの並び順」で並び替える．同じ役職・学年のグループの中は，この順番でサイトに並ぶ．ここにない人は，そのグループの最後に並ぶ）
+# メンバーの並び順（Pages CMS の「メンバーの並び順」で並び替える．同じ役職・学年のグループの中は，この順番でサイトに並ぶ．メンバーの名前で書く．ここにない人は，そのグループの最後に並ぶ）
 order:
-  - member: content/members/member-01.md
-  - member: content/members/member-02.md
-  - member: content/members/member-03.md
-  - member: content/members/member-04.md
-  - member: content/members/member-05.md
-  - member: content/members/member-06.md
-  - member: content/members/member-07.md
-  - member: content/members/member-08.md
-  - member: content/members/member-09.md
-  - member: content/members/member-10.md
-  - member: content/members/member-11.md
-  - member: content/members/member-12.md
-  - member: content/members/member-13.md
-  - member: content/members/member-14.md
-  - member: content/members/member-15.md
-  - member: content/members/member-16.md
-  - member: content/members/member-17.md
+  - member: 重井 徳貴
+  - member: 中村 喜寛
+  - member: LI SHIJIA
+  - member: SUO TIANZHANG
+  - member: 江藤 遥香
+  - member: 川崎 はな
+  - member: 日向 洸太
+  - member: 山下 旺亮
+  - member: 石丸 隆稀
+  - member: 尾曲 軍将
+  - member: 川越 悠世
+  - member: 山田 智輝
+  - member: 出永 貴之
+  - member: 石井 幸多
+  - member: 川上 生吹
+  - member: 黒木 勘太郎
+  - member: 山田 滉
