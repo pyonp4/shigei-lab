@@ -5,6 +5,7 @@
 import { parse, stringify } from "../../vendor/yaml.js";
 import { readFile, listDir, commit, ConflictError } from "../github.js";
 import { h } from "../ui.js";
+import { icon } from "../icons.js";
 import { openDialog, confirmDialog } from "../dialog.js";
 import { sortable } from "../sortable.js";
 import { openEditor, moveButtons, textField, isBlank } from "../editor.js";
@@ -43,7 +44,7 @@ async function loadAll() {
   const [orderFile, ...texts] = await Promise.all([readFile(ORDER).catch(() => ({ text: "", sha: null })), ...files.map((f) => readFile(f.path))]);
   const members = files.map((f, i) => {
     const data = frontMatter(texts[i].text);
-    return { ...normalizeMember(data, f.name, f.name, []), data };
+    return { ...normalizeMember(data, f.name, f.name, []), data, path: f.path, sha: texts[i].sha };
   });
   const order = (parse(orderFile.text || "") ?? {}).order || [];
   return { members: sortMembers(members, order), order, orderSha: orderFile.sha, orderText: orderFile.text };
@@ -94,6 +95,11 @@ async function renderList(main, ctx) {
                   ed.changed();
                 }),
                 h("a", { class: "btn btn--small", href: `#/members/${encodeURIComponent(m.file)}` }, "編集"),
+                h(
+                  "button",
+                  { type: "button", class: "btn btn--small btn--icon btn--danger", title: "削除", "aria-label": `${m.name} さんを削除`, onclick: () => removeFromList(m, ed) },
+                  icon("trash", { size: 18 })
+                ),
               ]),
             ])
           )
@@ -109,11 +115,35 @@ async function renderList(main, ctx) {
       });
       return [
         h("p", {}, h("a", { class: "btn btn--primary", href: "#/members/new" }, "＋ メンバーを追加")),
-        h("p", { class: "hint" }, "学年が上がったら，その人の編集ページで「役職・学年」を選び直してください．卒業した人は，編集ページの一番下の「このメンバーを削除」で消します．"),
+        h("p", { class: "hint" }, "学年が上がったら，その人の編集ページで「役職・学年」を選び直してください．卒業した人は，右のゴミ箱のボタンで消します．"),
         ...groups,
       ];
     },
   });
+
+  // 一覧のゴミ箱のボタン：確かめてから，その人のファイルを消し，並び順からも外す
+  async function removeFromList(m, ed) {
+    if (ed.isDirty()) {
+      await openDialog({ title: "先に並び順を保存してください", body: h("p", {}, "並び順の変更がまだ保存されていません．下の「保存する」を押してから削除してください．") });
+      return;
+    }
+    if (!(await confirmDialog(`「${m.name}」さんを削除しますか？ サイトのメンバーのページから消えます（1〜2分後）．写真のファイルは残ります．`, "削除する", { danger: true }))) return;
+    try {
+      const ord = await readFile(ORDER).catch(() => ({ text: "", sha: null }));
+      const next = updatedOrder(ord.text, m.name, "", false);
+      await commit(`update:メンバー（${m.name}）を削除する（編集画面から．${ctx.user.login}）`, {
+        files: next !== ord.text ? [{ path: ORDER, text: next }] : [],
+        remove: [m.path],
+        expect: { [m.path]: m.sha, ...(ord.sha ? { [ORDER]: ord.sha } : {}) },
+      });
+      ctx.toast(`${m.name} さんを削除しました．1〜2分でサイトに反映されます．`);
+      window.adminIsDirty = null;
+      await renderList(main, ctx);
+    } catch (e) {
+      if (e instanceof ConflictError) ctx.toast("ほかの人が先に保存しています．再読み込みしてやり直してください．", { error: true });
+      else ctx.toast(`削除できませんでした：${e.message}`, { error: true });
+    }
+  }
 }
 
 // グループの中の並びを，全体の並びに戻す

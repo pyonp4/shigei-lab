@@ -20,6 +20,12 @@
 //   GITHUB_REPO     … （なくてもよい）編集できる人を確かめるリポジトリ．入れないときは pyonp4/shigei-lab
 //
 //   /stats?days=30  … アクセス数を返す．リポジトリに保存できる人（編集画面にログインした人）だけが見られる
+//
+// お問い合わせフォームを使うときは，Cloudflare の KV（保管庫）を作り，この Worker に次の名前でつなぐ（Bindings）
+//   MESSAGES        … お問い合わせを入れておく KV
+//
+//   /contact        … サイトのお問い合わせフォームから送られた内容を受け取り，MESSAGES に入れる
+//   /messages       … お問い合わせの一覧・中身・既読・削除（編集画面にログインした人だけ）
 
 const STATE_COOKIE = "shigei_lab_login";
 
@@ -29,6 +35,8 @@ export default {
     if (url.pathname === "/login") return login(url, env);
     if (url.pathname === "/callback") return callback(request, url, env);
     if (url.pathname === "/stats") return stats(request, url, env);
+    if (url.pathname === "/contact") return contact(request, env);
+    if (url.pathname === "/messages" || url.pathname.startsWith("/messages/")) return messages(request, url, env);
     return new Response("shigei-lab login helper", { headers: { "content-type": "text/plain; charset=utf-8" } });
   },
 };
@@ -116,8 +124,8 @@ function corsHeaders(request, env) {
   return allowed
     ? {
         "access-control-allow-origin": origin,
-        "access-control-allow-headers": "authorization",
-        "access-control-allow-methods": "GET",
+        "access-control-allow-headers": "authorization, content-type",
+        "access-control-allow-methods": "GET, POST, PATCH, DELETE",
         "access-control-max-age": "600",
         vary: "origin",
       }
@@ -284,4 +292,87 @@ async function graphql(env, query) {
   const acc = data.data?.viewer?.accounts?.[0];
   if (!acc) throw new Error("アカウントが見つかりません．CF_ACCOUNT_ID とトークンの権限を確かめてください");
   return acc;
+}
+
+// ===== お問い合わせ =====
+
+const LIMITS = { name: 100, email: 200, subject: 100, message: 5000 };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 新しいものが先に並ぶよう，キーは「大きな数 − 時刻」で始める（KV はキーの順に並ぶ）
+const messageKey = (now) => `msg:${String(9999999999999 - now).padStart(13, "0")}:${crypto.randomUUID()}`;
+const isMessageKey = (k) => /^msg:\d{13}:[0-9a-f-]{36}$/.test(k);
+const summary = (m) => ({ at: m.at, name: m.name.slice(0, 40), subject: m.subject.slice(0, 60), read: !!m.read });
+
+// サイトのフォームから受け取る
+async function contact(request, env) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+  if (request.method !== "POST") return json(request, env, { error: "method" }, 405);
+  if (!corsHeaders(request, env)["access-control-allow-origin"]) return json(request, env, { error: "origin", message: "このページからは送れません" }, 403);
+  if (!env.MESSAGES) return json(request, env, { error: "not_configured", message: "お問い合わせの受け付けの準備がまだです" }, 501);
+
+  const text = await request.text();
+  if (text.length > 20000) return json(request, env, { error: "too_long", message: "内容が長すぎます" }, 413);
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return json(request, env, { error: "bad_request", message: "送れませんでした" }, 400);
+  }
+  // ロボット対策：人には見えない欄に何か入っている，または開いてすぐ送られたものは，受け取ったふりをして捨てる
+  if (body.website || Number(body.elapsed) < 3000) return json(request, env, { ok: true });
+
+  const m = {};
+  for (const k of Object.keys(LIMITS)) m[k] = String(body[k] ?? "").trim();
+  const bad = Object.keys(LIMITS).filter((k) => !m[k] || m[k].length > LIMITS[k]);
+  if (!EMAIL.test(m.email)) bad.push("email");
+  if (bad.length) return json(request, env, { error: "invalid", fields: [...new Set(bad)], message: "入力に足りないところがあります" }, 400);
+
+  // 同じところから続けて送られたものは，1分あける
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  const rateKey = `rate:${(await sha256(ip)).slice(0, 32)}`;
+  if (ip && (await env.MESSAGES.get(rateKey))) return json(request, env, { error: "too_many", message: "続けて送られました．1分ほどたってから送ってください" }, 429);
+  if (ip) await env.MESSAGES.put(rateKey, "1", { expirationTtl: 60 });
+
+  const now = Date.now();
+  const record = { ...m, at: new Date(now).toISOString(), lang: body.lang === "en" ? "en" : "ja", page: String(body.page || "").slice(0, 200), read: false };
+  await env.MESSAGES.put(messageKey(now), JSON.stringify(record), { metadata: summary(record) });
+  return json(request, env, { ok: true });
+}
+
+// 編集画面から読む・既読にする・消す
+async function messages(request, url, env) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return json(request, env, { error: "login", message: "ログインしてください" }, 401);
+  if (!(await canEdit(token, env))) return json(request, env, { error: "forbidden", message: "お問い合わせを見る権限がありません" }, 403);
+  if (!env.MESSAGES) return json(request, env, { error: "not_configured", message: "お問い合わせの保管庫（MESSAGES）がまだつながっていません" }, 501);
+
+  const id = decodeURIComponent(url.pathname.slice("/messages/".length));
+  if (url.pathname === "/messages") {
+    if (request.method !== "GET") return json(request, env, { error: "method" }, 405);
+    const items = [];
+    let cursor;
+    do {
+      const page = await env.MESSAGES.list({ prefix: "msg:", cursor });
+      for (const k of page.keys) items.push({ id: k.name, ...(k.metadata || {}) });
+      cursor = page.list_complete ? null : page.cursor;
+    } while (cursor && items.length < 2000);
+    return json(request, env, { items, unread: items.filter((i) => !i.read).length });
+  }
+  if (!isMessageKey(id)) return json(request, env, { error: "not_found", message: "見つかりません" }, 404);
+  if (request.method === "DELETE") {
+    await env.MESSAGES.delete(id);
+    return json(request, env, { ok: true });
+  }
+  const raw = await env.MESSAGES.get(id);
+  if (!raw) return json(request, env, { error: "not_found", message: "見つかりません（削除された可能性があります）" }, 404);
+  const record = JSON.parse(raw);
+  if (request.method === "GET") return json(request, env, { id, ...record });
+  if (request.method === "PATCH") {
+    const body = await request.json().catch(() => ({}));
+    record.read = !!body.read;
+    await env.MESSAGES.put(id, JSON.stringify(record), { metadata: summary(record) });
+    return json(request, env, { id, ...record });
+  }
+  return json(request, env, { error: "method" }, 405);
 }

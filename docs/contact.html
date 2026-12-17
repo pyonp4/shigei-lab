@@ -94,22 +94,21 @@
           <tr><th scope="row" data-en="Email">メール</th><td><a href="mailto:shigei@ibe.kagoshima-u.ac.jp">shigei@ibe.kagoshima-u.ac.jp</a></td></tr>
         </table>
 
-        <!-- ===== お問い合わせフォーム（準備中） =====
-             今は見た目だけで，入力・送信はできない（fieldset の disabled で止めている）
-             送信の仕組み（Web3Forms などのメール転送サービス）が決まったら，
-             disabled と「準備中」の文を消し，送信の処理を js/main.js に追加する -->
+        <!-- ===== お問い合わせフォーム =====
+             送った内容は，ログインの仲立ちの Cloudflare Worker（auth-worker/ の /contact）が受け取って保管し，
+             研究室の編集画面（admin/ の「お問い合わせ」）で読む．送る処理は js/main.js の setupContactForm -->
         <h2 id="form" data-en="Contact form">フォームで問い合わせる</h2>
-        <p data-en="The contact form is being prepared and cannot be used yet.&lt;br&gt;Please send your enquiry to the email address above.">お問い合わせフォームは準備中のため，まだご利用いただけません．<br>お問い合わせは，上のメールアドレスへお送りください．</p>
-        <form class="contact-form" id="contact-form" novalidate>
-          <fieldset class="contact-form__fields" disabled>
-            <legend class="visually-hidden" data-en="Contact form (being prepared)">お問い合わせフォーム（準備中）</legend>
+        <p data-en="Fill in the form below and press &quot;Send&quot;. A member of the lab will reply to the email address you enter.">下の欄に書いて「送信する」を押してください．研究室のメンバーが内容を確かめ，入力されたメールアドレスに返信します．</p>
+        <form class="contact-form" id="contact-form" data-endpoint="https://shigei-lab-auth.shigei-pluto.workers.dev/contact" novalidate>
+          <fieldset class="contact-form__fields">
+            <legend class="visually-hidden" data-en="Contact form">お問い合わせフォーム</legend>
             <div class="form-field">
               <label for="cf-name" data-en="Name">お名前</label>
-              <input type="text" id="cf-name" name="name" autocomplete="name" required>
+              <input type="text" id="cf-name" name="name" autocomplete="name" maxlength="100" required>
             </div>
             <div class="form-field">
               <label for="cf-email" data-en="Email address (for our reply)">メールアドレス（返信先）</label>
-              <input type="email" id="cf-email" name="email" autocomplete="email" inputmode="email" required>
+              <input type="email" id="cf-email" name="email" autocomplete="email" inputmode="email" maxlength="200" required>
             </div>
             <div class="form-field">
               <label for="cf-subject" data-en="Subject">件名</label>
@@ -117,11 +116,18 @@
             </div>
             <div class="form-field">
               <label for="cf-message" data-en="Message">お問い合わせ内容</label>
-              <textarea id="cf-message" name="message" rows="8" required></textarea>
+              <textarea id="cf-message" name="message" rows="8" maxlength="5000" required></textarea>
             </div>
+            <!-- ロボット対策：人には見えない欄（何か入っていたら送らない） -->
+            <div class="form-trap" aria-hidden="true">
+              <label for="cf-website">Website</label>
+              <input type="text" id="cf-website" name="website" tabindex="-1" autocomplete="off">
+            </div>
+            <p class="form-note" data-en="The information you send is used only to reply to your enquiry.">送信された内容は，お問い合わせへの返信のためだけに使います．</p>
             <div class="btn-row">
-              <button type="submit" class="btn" data-en="Send (coming soon)">送信する（準備中）</button>
+              <button type="submit" class="btn" data-en="Send">送信する</button>
             </div>
+            <p class="form-status" id="cf-status" role="status" aria-live="polite"></p>
           </fieldset>
         </form>
 

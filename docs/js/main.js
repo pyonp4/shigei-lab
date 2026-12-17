@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupFontSize();
   setupMenu();
   setupDialogs();
+  setupContactForm();
 });
 
 const isEnglish = () => document.documentElement.lang === "en";
@@ -472,5 +473,86 @@ function setupFontSize() {
   });
   menu.addEventListener("focusout", (event) => {
     if (!menu.contains(event.relatedTarget)) setOpen(false);
+  });
+}
+
+// ===== お問い合わせフォーム（contact.html） =====
+// 送った内容は，編集画面のログインの仲立ち（Cloudflare Worker）が受け取り，研究室の編集画面で読む
+function setupContactForm() {
+  const form = document.getElementById("contact-form");
+  if (!form) return;
+  const fieldset = form.querySelector("fieldset");
+  const button = form.querySelector("button[type=submit]");
+  const status = document.getElementById("cf-status");
+  const shownAt = Date.now();
+  const t = (ja, en) => (isEnglish() ? en : ja);
+  const FIELDS = [
+    ["name", "お名前を書いてください．", "Please enter your name."],
+    ["email", "返信先のメールアドレスを書いてください．", "Please enter your email address."],
+    ["subject", "件名を書いてください．", "Please enter a subject."],
+    ["message", "お問い合わせ内容を書いてください．", "Please enter your message."],
+  ];
+
+  const setStatus = (text, kind) => {
+    status.textContent = text;
+    status.className = `form-status${kind ? ` is-${kind}` : ""}`;
+  };
+  const clearError = (input) => {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+    document.getElementById(`${input.id}-error`)?.remove();
+  };
+  const showError = (input, text) => {
+    clearError(input);
+    const p = document.createElement("p");
+    p.className = "form-error";
+    p.id = `${input.id}-error`;
+    p.textContent = text;
+    input.after(p);
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", p.id);
+  };
+  form.querySelectorAll("input, textarea").forEach((el) => el.addEventListener("input", () => clearError(el)));
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setStatus("");
+    // 書いていない欄を，その欄のすぐ下に知らせる
+    let first = null;
+    for (const [name, ja, en] of FIELDS) {
+      const input = form.elements[name];
+      const value = input.value.trim();
+      const bad = !value || (name === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value));
+      if (bad) {
+        showError(input, name === "email" && value ? t("メールアドレスの形が正しくありません（例：name@example.com）．", "Please check the email address (e.g. name@example.com).") : t(ja, en));
+        first ||= input;
+      } else clearError(input);
+    }
+    if (first) return first.focus();
+
+    const body = Object.fromEntries(["name", "email", "subject", "message", "website"].map((k) => [k, form.elements[k].value.trim()]));
+    body.elapsed = Date.now() - shownAt;
+    body.lang = currentLang();
+    body.page = location.pathname;
+    fieldset.disabled = true;
+    const label = button.innerHTML;
+    button.textContent = t("送信しています…", "Sending…");
+    try {
+      const res = await fetch(form.dataset.endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (res.ok) {
+        form.reset();
+        setStatus(t("送信しました．お問い合わせありがとうございます．内容を確かめて，入力されたメールアドレスに返信します（数日かかることがあります）．", "Your message has been sent. Thank you. We will reply to the email address you entered (this may take a few days)."), "ok");
+      } else if (res.status === 429) {
+        setStatus(t("続けて送られました．1分ほどたってから，もう一度送ってください．", "Please wait about a minute before sending again."), "error");
+      } else {
+        throw new Error(String(res.status));
+      }
+    } catch {
+      setStatus(t("送信できませんでした．お手数ですが，上のメールアドレスへお送りください．", "Your message could not be sent. Please send it to the email address above."), "error");
+    } finally {
+      fieldset.disabled = false;
+      button.innerHTML = label;
+
+    }
   });
 }

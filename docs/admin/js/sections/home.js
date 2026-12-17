@@ -5,6 +5,7 @@ import { h } from "../ui.js";
 import { icon } from "../icons.js";
 import { readFile, listDir, latestRuns, recentCommits, DEMO } from "../github.js";
 import { fetchStats, StatsError } from "../analytics.js";
+import { listMessages, MessagesError } from "../messages.js";
 import { sparkline, fmt, dayLabel } from "../chart.js";
 
 const NEWS_STALE_DAYS = 60; // この日数ニュースがなければ知らせる
@@ -21,6 +22,7 @@ export async function render(main, ctx) {
   const runs = latestRuns();
   const commits = recentCommits(6);
   const stats = fetchStats(30);
+  const inbox = listMessages();
 
   const kpis = h("div", { class: "kpis" });
   const todo = h("section", { class: "panel dash-todo", "aria-labelledby": "todo-h" });
@@ -110,8 +112,18 @@ export async function render(main, ctx) {
 
   // ===== やること =====
   todo.append(h("div", { class: "panel__head" }, h("h2", { id: "todo-h" }, "やること")), h("p", { class: "loading" }, "確かめています…"));
-  Promise.allSettled([news, runs, stats]).then(([n, r, s]) => {
+  Promise.allSettled([news, runs, stats, inbox]).then(([n, r, s, m]) => {
     const items = [];
+    if (m.status === "fulfilled" && m.value.unread) {
+      items.push({
+        kind: "warning",
+        title: `まだ読んでいないお問い合わせが${m.value.unread}件あります`,
+        text: "サイトのお問い合わせフォームから届いています．内容を確かめて，メールで返信してください．",
+        action: ["お問い合わせを見る", "#/inbox"],
+      });
+    } else if (m.status === "rejected" && m.reason instanceof MessagesError && m.reason.code === "not_configured") {
+      items.push({ kind: "info", title: "お問い合わせフォームの準備がまだです", text: "Cloudflare に保管庫（KV）を作ると，サイトのフォームから届いた内容がここで読めます．", action: ["くわしく", "#/inbox"] });
+    }
     const run = r.status === "fulfilled" ? r.value[0] : null;
     if (run && run.conclusion === "failure") {
       items.push({

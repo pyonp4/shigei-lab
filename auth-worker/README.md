@@ -68,6 +68,19 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
 
 数え始めるのは 6 をサイトに反映してから．それより前の数字は出ない．数字は Cloudflare に6か月分残る．
 
+### 6. お問い合わせフォームを使えるようにする（Workers KV．無料）
+サイトのお問い合わせページ（contact.html）のフォームから送られた内容を，Cloudflare の保管庫（KV）に入れ，編集画面の「お問い合わせ」で読めるようにする．
+
+1. Cloudflare の左のメニュー「ストレージとデータベース（Storage & databases）」→「Workers KV」→「作成（Create instance / Create namespace）」
+   - 名前：`shigei-lab-messages`
+2. Worker（`shigei-lab-auth`）の「設定（Settings）」→「バインディング（Bindings）」→「追加（Add）」→「KV 名前空間（KV namespace）」
+   - 変数名（Variable name）：`MESSAGES`
+   - KV 名前空間：6-1 で作った `shigei-lab-messages`
+   - 「デプロイ（Deploy）」
+3. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
+
+無料枠は，書き込みが1日1000回まで（お問い合わせ1件で2回使う）．送られた内容には名前とメールアドレスが入るので，返信し終えて要らなくなったものは編集画面で削除する．
+
 ## 編集できる人を増やす
 GitHub のリポジトリの「Settings」→「Collaborators」で，研究室メンバーの GitHub アカウントを招待する．招待されていない人はログインできても保存できない（編集画面に「権限がありません」と出る）．
 
@@ -77,10 +90,12 @@ GitHub のリポジトリの「Settings」→「Collaborators」で，研究室�
 - 「GitHub から合言葉を受け取れませんでした」：`GITHUB_CLIENT_ID` と `GITHUB_CLIENT_SECRET` が合っているか，OAuth App の callback URL が Worker の URL ＋ `/callback` になっているか確かめる
 - アクセス解析に「Cloudflare からアクセス数を読めませんでした（…）」と出る：（…）の中に Cloudflare からの理由が出る．`CF_ACCOUNT_ID` と，API トークンの権限が「Account Analytics：Read」になっているか確かめる
 - アクセス解析の数字が 0 のまま：サイトのページに 5-6 のタグが入っているか，`CF_SITE_TAG` の値が合っているか確かめる（迷ったら `CF_SITE_TAG` を消す）
+- 編集画面の「お問い合わせ」に「準備がまだです」と出る：Worker のバインディングの変数名が `MESSAGES`（大文字）になっているか，貼り替えた後に「デプロイ」したか確かめる
 - Client secret をなくした・漏れたとき：OAuth App の画面で新しい secret を作り，`GITHUB_CLIENT_SECRET` を入れ替えて，古い secret を削除する
 
 ## 安全のための決まり
 - ログインで受け取る合言葉（アクセストークン）は，編集画面のタブを閉じると消える（ブラウザの sessionStorage にだけ置く）
 - 合言葉は URL の `#` の後ろで渡すので，サーバーの記録に残らない
 - 戻り先は `ALLOWED_RETURN` の場所だけに限る．ログインの途中で別の画面から始まったものは受け付けない
+- お問い合わせ（`/messages`）も，リポジトリに保存できる人の合言葉を持っているときだけ読める．フォームからの受け付け（`/contact`）は，`ALLOWED_RETURN` と同じサイトのページからだけ受け付け，同じところから1分に1回までにする
 - アクセス数（`/stats`）は，リポジトリに保存できる人の合言葉を持っているときだけ返す．Cloudflare の API トークンは Worker の中にだけ置き，編集画面には渡さない
