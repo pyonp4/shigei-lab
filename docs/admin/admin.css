@@ -129,8 +129,6 @@ h2 { font-size: 20px; margin: 32px 0 12px; }
 .drag-handle:active { cursor: grabbing; }
 .is-ghost { opacity: .35; }
 .is-chosen { box-shadow: 0 6px 20px rgba(10,31,68,.25); }
-.move { display: inline-flex; gap: 4px; }
-.move .btn { min-width: 36px; padding: 4px 8px; }
 
 /* 行事のカード */
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

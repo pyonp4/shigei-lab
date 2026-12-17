@@ -8,7 +8,7 @@ import { h } from "../ui.js";
 import { icon } from "../icons.js";
 import { openDialog, confirmDialog } from "../dialog.js";
 import { sortable } from "../sortable.js";
-import { openEditor, moveButtons, textField, isBlank } from "../editor.js";
+import { openEditor, textField, isBlank } from "../editor.js";
 import { thumb, fileToJpeg, cropImage, newImagePath } from "../images.js";
 import { GROUPS, ROLES, BLOCKS, normalizeMember, sortMembers, renderMembers } from "../render/members.js";
 
@@ -90,10 +90,6 @@ async function renderList(main, ctx) {
                 h("span", { class: "row__sub" }, summary(m)),
               ]),
               h("div", { class: "row__tools" }, [
-                moveButtons(list, i, m.name, () => {
-                  replaceGroup(members, g, list);
-                  ed.changed();
-                }),
                 h("a", { class: "btn btn--small", href: `#/members/${encodeURIComponent(m.file)}` }, "編集"),
                 h(
                   "button",
@@ -442,7 +438,6 @@ function drawProfile(m, editor) {
           h("span", { class: "drag-handle", title: "つかんで動かす", "aria-hidden": "true" }, "⠿"),
           h("strong", {}, BLOCKS[b._block]?.label || `（${b._block || "種類なし"}）`),
           h("div", { class: "row__tools" }, [
-            moveButtons(m.profile, i, BLOCKS[b._block]?.label, editor.changed),
             h("button", {
               type: "button",
               class: "btn btn--small btn--danger",

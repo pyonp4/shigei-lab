@@ -1,10 +1,10 @@
 // 就職先（content/careers.yml）の編集画面
-// 期間ごとに会社が1行ずつ並ぶ．会社名をその場で書き換え，ドラッグ（または↑↓）で並び替える
+// 期間ごとに会社が1行ずつ並ぶ．会社名をその場で書き換え，左の⠿をつかんで（ドラッグで）並び替える
 import { parse, stringify } from "../../vendor/yaml.js";
 import { h } from "../ui.js";
 import { confirmDialog } from "../dialog.js";
 import { sortable } from "../sortable.js";
-import { openEditor, moveButtons, textField, isBlank } from "../editor.js";
+import { openEditor, textField, isBlank } from "../editor.js";
 import { toSitePunctuation, renderCareers } from "../render/careers.js";
 
 export function render(main, ctx) {
@@ -95,7 +95,6 @@ function drawPeriod(periods, p, i, ed) {
         rowInput(c, "name", "会社名", `${titleName}の${j + 1}社目の会社名`, ed, true),
         rowInput(c, "former", "旧社名（変わった会社だけ）", `${titleName}の${j + 1}社目の旧社名`, ed, false),
         h("div", { class: "row__tools" }, [
-          moveButtons(p.companies, j, c.name, ed.changed),
           h("button", {
             type: "button",
             class: "btn btn--small btn--danger",
@@ -140,7 +139,6 @@ function drawPeriod(periods, p, i, ed) {
         textField(p, "title_en", "見出し（英語）", { placeholder: "例：2020 – present", onInput: ed.refresh }),
       ]),
       h("div", { class: "row__tools" }, [
-        moveButtons(periods, i, titleName, ed.changed),
         h("button", { type: "button", class: "btn btn--small btn--danger", onclick: () => removePeriod(periods, i, ed) }, "期間を削除"),
       ]),
     ]),
