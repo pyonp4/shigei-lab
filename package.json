@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "npm run build:news && npm run build:members",
     "build:news": "node scripts/build-news.mjs",
-    "check:news": "node scripts/build-news.mjs --check"
+    "check:news": "node scripts/build-news.mjs --check",
+    "build:members": "node scripts/build-members.mjs",
+    "check:members": "node scripts/build-members.mjs --check"
   },
   "devDependencies": {
     "cheerio": "1.0.0",

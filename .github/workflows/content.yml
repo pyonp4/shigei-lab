@@ -1,18 +1,22 @@
-# ラボニュース（content/news/*.md）が変わったら，確かめてから docs/data/news.json にまとめ直す
-# - push（Pages CMS で保存したときもこれ）：まとめ直して，変わっていればコミットし，GitHub Pages を更新する
+# Pages CMS で編集するデータ（content/ の中）が変わったら，確かめてからサイトのファイルを作り直す
+#   ラボニュース：content/news/*.md    → docs/data/news.json（scripts/build-news.mjs）
+#   メンバー    ：content/members/*.md → docs/members.html の自動で作る部分（scripts/build-members.mjs）
+# - push（Pages CMS で保存したときもこれ）：作り直して，変わっていればコミットし，GitHub Pages を更新する
 # - PR：確かめるだけ
-# 問題があると Actions タブ（と PR）に赤い×が付き，どのファイルの何が問題かが表示される（news.json は変わらない）
-name: ラボニュースの更新
+# 問題があると Actions タブ（と PR）に赤い×が付き，どのファイルの何が問題かが表示される（サイトのファイルは変わらない）
+name: サイトのデータの更新
 
 on:
   push:
     paths:
-      - "content/news/**"
-      - "scripts/build-news.mjs"
+      - "content/**"
+      - "scripts/build-*.mjs"
+      - "docs/images/**"
   pull_request:
     paths:
-      - "content/news/**"
-      - "scripts/build-news.mjs"
+      - "content/**"
+      - "scripts/build-*.mjs"
+      - "docs/images/**"
 
 permissions:
   contents: write
@@ -20,7 +24,7 @@ permissions:
 
 # 続けて保存されたときに，コミットがぶつからないよう1つずつ実行する
 concurrency:
-  group: news-${{ github.ref }}
+  group: content-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,20 +39,22 @@ jobs:
 
       - name: 確かめる（PR）
         if: github.event_name == 'pull_request'
-        run: npm run check:news
+        run: |
+          npm run check:news
+          npm run check:members
 
-      - name: news.json を作り直してコミットする（push）
+      - name: 作り直してコミットする（push）
         if: github.event_name == 'push'
         run: |
-          npm run build:news
-          if git diff --quiet -- docs/data/news.json; then
-            echo "news.json に変更はありません"
+          npm run build
+          if git diff --quiet -- docs/data/news.json docs/members.html; then
+            echo "サイトのファイルに変更はありません"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/news.json
-          git commit -m "update:ラボニュースの一覧（docs/data/news.json）を作り直す"
+          git add docs/data/news.json docs/members.html
+          git commit -m "update:Pages CMS の変更をサイトのファイル（news.json・members.html）に反映する"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
           echo "CHANGED=1" >> "$GITHUB_ENV"
