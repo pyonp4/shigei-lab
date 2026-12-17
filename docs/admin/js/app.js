@@ -7,7 +7,7 @@ import { h, toast } from "./ui.js";
 const SECTIONS = [
   { id: "news", label: "ラボニュース", text: "ニュースの追加・編集．詳細ページの本文も書ける", ready: false },
   { id: "members", label: "メンバー", text: "メンバーの追加・編集・並び替え，学年の変更", ready: false },
-  { id: "careers", label: "就職先", text: "期間ごとの就職先の追加・並び替え", ready: false },
+  { id: "careers", label: "就職先", text: "期間ごとの就職先の追加・並び替え", ready: true },
   { id: "events", label: "行事紹介", text: "行事と写真の追加・並び替え，写真の大きさや切り抜き", ready: true },
 ];
 

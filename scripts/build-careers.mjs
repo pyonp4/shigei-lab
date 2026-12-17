@@ -7,17 +7,13 @@
 // 期間も会社も，content/careers.yml に書いてある順番で並ぶ．問題が1つでもあれば careers.html は書き換えずに失敗にする
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "yaml";
+import { toSitePunctuation, renderCareers } from "../docs/admin/js/render/careers.js";
 
 const SRC = "content/careers.yml";
 const PAGE = "docs/careers.html";
 const checkOnly = process.argv.includes("--check");
 
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
-const toSitePunctuation = (text) => text.replace(/、/g, "，").replace(/。/g, "．");
-const esc = (text) =>
-  String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const en = (ja, enText) => (enText && enText !== ja ? ` data-en="${esc(esc(enText))}"` : "");
-
 let data;
 try {
   data = parse(readFileSync(SRC, "utf8").replace(/^﻿/, "")) ?? {};
@@ -55,18 +51,7 @@ if (errors.length) {
   process.exit(1);
 }
 
-const html = periods
-  .map((p) =>
-    [
-      `<h3 class="career-period"${en(p.title_ja, p.title_en)}>${esc(p.title_ja)}</h3>`,
-      `<ul class="career-list">`,
-      ...p.companies.map(
-        (c) => `  <li>${esc(c.name)}${c.former ? `<span class="career-former">（旧：${esc(c.former)}）</span>` : ""}</li>`
-      ),
-      `</ul>`,
-    ].join("\n")
-  )
-  .join("\n\n");
+const html = renderCareers(periods);
 
 const page = readFileSync(PAGE, "utf8");
 const nl = page.includes("\r\n") ? "\r\n" : "\n";

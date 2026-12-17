@@ -194,3 +194,25 @@ textarea { resize: vertical; line-height: 1.6; }
 .savebar__state { margin-right: auto; color: var(--text-sub); }
 .savebar.is-dirty { background: #fff8e1; border-top-color: #f0c040; }
 .savebar.is-dirty .savebar__state { color: var(--text); font-weight: 700; }
+
+/* 就職先など：1行ずつの一覧 */
+.period-list { list-style: none; margin: 0; padding: 0; }
+.period__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.period__head > .drag-handle { margin-top: 28px; }
+.period__head .row__tools { margin-top: 30px; }
+.period__titles .field { margin-bottom: 4px; }
+.rows { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.row { display: grid; grid-template-columns: auto 2em minmax(0, 3fr) minmax(0, 2fr) auto; align-items: center; gap: 8px; padding: 4px 8px 4px 0; background: var(--bg-sub); border-radius: 8px; }
+.row__num { color: var(--text-sub); font-size: 13px; text-align: right; }
+.row__tools { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.row--add { grid-template-columns: minmax(0, 1fr) auto; padding: 6px 8px; background: none; border: 2px dashed var(--line); }
+@media (max-width: 720px) {
+  .period__head { grid-template-columns: auto minmax(0, 1fr); }
+  .period__head .row__tools { grid-column: 1 / -1; margin-top: 0; justify-content: flex-start; }
+  .row { grid-template-columns: auto minmax(0, 1fr); padding: 6px 8px 8px 0; }
+  .row__num { display: none; }
+  .row > input, .row__tools { grid-column: 2; }
+  .row__tools { justify-content: flex-start; }
+  .row--add { grid-template-columns: minmax(0, 1fr) auto; }
+  .row--add > input { grid-column: auto; }
+}

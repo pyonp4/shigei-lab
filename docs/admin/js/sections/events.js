@@ -2,9 +2,9 @@
 // 1年の流れ：行事のカードをドラッグで並び替え，押すと編集の窓が開く
 // 研究室ギャラリー：写真をドラッグで並び替え，説明・大きさ・切り抜きをその場で変える
 import { parse, stringify } from "../../vendor/yaml.js";
-import { readFile, commit, ConflictError } from "../github.js";
 import { h } from "../ui.js";
 import { openDialog, confirmDialog } from "../dialog.js";
+import { openEditor, moveButtons } from "../editor.js";
 import { thumb, fileToJpeg, cropImage, newImagePath, loadSiteImage, siteImageUrl } from "../images.js";
 import { sortable } from "../sortable.js";
 import { JOIN, TIMELINE_SIZES, GALLERY_SIZES, toSitePunctuation, renderTimeline, renderGallery } from "../render/events.js";
@@ -13,27 +13,43 @@ const FILE = "content/events.yml";
 const IMAGE_DIR = "images/gyouji";
 const JOIN_LABELS = { all: "全員参加", free: "参加自由", none: "書かない" };
 
-let state; // { header, savedText, sha, events, gallery, pending: Map(path → base64), dims: Map(src → {width,height}) }
-let root, ctx;
+let state; // { header, events, gallery, pending: Map(path → base64), previews: Map(path → dataURL), dims: Map(src → {width,height}) }
+let ctx, ed;
 
 export async function render(main, context) {
-  root = main;
   ctx = context;
-  const { text, sha } = await readFile(FILE);
-  const data = parse(text) ?? {};
-  state = {
-    header: text.match(/^(#[^\n]*\n)*/)[0],
-    sha,
-    events: (data.events || []).map((e) => ({ ...e, photos: (e.photos || []).map(normPhoto) })),
-    gallery: (data.gallery || []).map(normPhoto),
-    pending: new Map(),
-    previews: new Map(),
-    dims: new Map(),
-  };
-  state.savedText = serialize();
-  window.onbeforeunload = () => (isDirty() ? true : undefined);
-  draw();
+  ed = await openEditor(main, ctx, {
+    file: FILE,
+    title: "行事紹介",
+    message: "行事紹介を更新する",
+    lead: "左の点々（⠿）をつかんで動かすと並び順が変わります．変えたら，下の「保存する」を押してください．",
+    load(text) {
+      const data = parse(text) ?? {};
+      state = {
+        header: text.match(/^(#[^\n]*\n)*/)[0],
+        events: (data.events || []).map((e) => ({ ...e, photos: (e.photos || []).map(normPhoto) })),
+        gallery: (data.gallery || []).map(normPhoto),
+        pending: new Map(),
+        previews: new Map(),
+        dims: new Map(),
+      };
+      return state;
+    },
+    serialize,
+    validate,
+    draw: () => [drawTimeline(), drawGallery()],
+    preview: previewHtml,
+    // 新しく入れた写真（保存する中身で使っているものだけ）
+    extraFiles: () => {
+      const used = usedImages();
+      return [...state.pending].filter(([path]) => used.has(path)).map(([path, base64]) => ({ path: `docs/${path}`, base64 }));
+    },
+    afterSave: () => state.pending.clear(),
+  });
 }
+
+const changed = () => ed.changed();
+const updateSavebar = () => ed.refresh();
 
 const normPhoto = (p) => ({ image: String(p?.image || "").replace(/^\/+/, "").replace(/^docs\//, ""), alt: p?.alt || "", size: p?.size || "" });
 
@@ -61,31 +77,6 @@ function serialize() {
 }
 
 const usedImages = () => new Set([...state.events.flatMap((e) => e.photos), ...state.gallery].map((p) => p.image));
-const isDirty = () => serialize() !== state.savedText;
-
-// ===== 画面 =====
-function draw() {
-  const dirty = isDirty();
-  root.replaceChildren(
-    h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "編集画面のトップ"), " ＞ 行事紹介"]),
-    h("h1", {}, "行事紹介"),
-    h("p", { class: "lead" }, "左の点々（⠿）をつかんで動かすと並び順が変わります．変えたら，下の「保存する」を押してください．"),
-    drawTimeline(),
-    drawGallery(),
-    h("div", { class: `savebar${dirty ? " is-dirty" : ""}` }, [
-      h("span", { class: "savebar__state", role: "status" }, dirty ? "保存していない変更があります" : "変更はありません"),
-      h("button", { type: "button", class: "btn", onclick: showPreview }, "サイトでの見え方"),
-      h("button", { type: "button", class: "btn btn--primary", disabled: !dirty, onclick: save }, "保存する"),
-    ])
-  );
-}
-
-function changed() {
-  const y = window.scrollY;
-  draw();
-  window.scrollTo(0, y);
-}
-
 // ----- 1年の流れ -----
 function drawTimeline() {
   const list = h(
@@ -105,7 +96,7 @@ function drawTimeline() {
           h("span", { class: "card__text" }, ev.text_ja),
         ]),
         h("div", { class: "card__tools" }, [
-          moveButtons(state.events, i, ev.title_ja),
+          moveButtons(state.events, i, ev.title_ja, changed),
           h("button", { type: "button", class: "btn btn--small", onclick: () => editEvent(i) }, "編集"),
           h("button", { type: "button", class: "btn btn--small btn--danger", onclick: () => removeEvent(i) }, "削除"),
         ]),
@@ -120,20 +111,6 @@ function drawTimeline() {
     ]),
     h("p", { class: "hint" }, "年度の順（4月始まり）に並べます．行事を押すと，内容と写真を編集できます．"),
     list,
-  ]);
-}
-
-// ↑↓ボタン（キーボードやドラッグしにくいときの並び替え）
-function moveButtons(arr, i, name, after = changed) {
-  const move = (d) => {
-    const j = i + d;
-    if (j < 0 || j >= arr.length) return;
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-    after();
-  };
-  return h("span", { class: "move" }, [
-    h("button", { type: "button", class: "btn btn--small", disabled: i === 0, "aria-label": `${name || ""} を前へ`, onclick: () => move(-1) }, "↑"),
-    h("button", { type: "button", class: "btn btn--small", disabled: i === arr.length - 1, "aria-label": `${name || ""} を後ろへ`, onclick: () => move(1) }, "↓"),
   ]);
 }
 
@@ -365,15 +342,6 @@ async function crop(p, after) {
   }
 }
 
-function updateSavebar() {
-  const dirty = isDirty();
-  const bar = root.querySelector(".savebar");
-  if (!bar) return;
-  bar.classList.toggle("is-dirty", dirty);
-  bar.querySelector(".savebar__state").textContent = dirty ? "保存していない変更があります" : "変更はありません";
-  bar.querySelector(".btn--primary").disabled = !dirty;
-}
-
 // ===== サイトでの見え方 =====
 async function dimsOf(p) {
   if (!state.dims.has(p.image)) {
@@ -398,7 +366,7 @@ async function sitePhotos(list) {
   );
 }
 
-async function showPreview() {
+async function previewHtml() {
   const events = await Promise.all(
     state.events.map(async (e) => ({
       ...Object.fromEntries(["month_ja", "month_en", "title_ja", "title_en", "text_ja", "text_en"].map((k) => [k, toSitePunctuation(e[k] || "")])),
@@ -407,38 +375,10 @@ async function showPreview() {
     }))
   );
   const gallery = await sitePhotos(state.gallery);
-  const base = new URL("../", location.href).href;
-  const doc = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><base href="${base}">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap">
-<link rel="stylesheet" href="css/style.css"></head><body><main><section class="section"><div class="container article">
+  return `<div class="container article">
 <h2 class="section-title">1年の流れ</h2>${renderTimeline(events)}
 <h2 class="section-title">研究室ギャラリー</h2>${renderGallery(gallery)}
-</div></section></main></body></html>`;
-  const frame = h("iframe", { class: "preview-frame", title: "サイトでの見え方", srcdoc: doc, sandbox: "allow-same-origin" });
-  const widthButtons = [
-    ["パソコン", "100%"],
-    ["スマホ", "390px"],
-  ].map(([label, w], i) =>
-    h(
-      "button",
-      {
-        type: "button",
-        class: "chip",
-        "aria-pressed": i === 0 ? "true" : "false",
-        onclick: (e) => {
-          widthButtons.forEach((b) => b.setAttribute("aria-pressed", "false"));
-          e.currentTarget.setAttribute("aria-pressed", "true");
-          frame.style.width = w;
-        },
-      },
-      label
-    )
-  );
-  await openDialog({
-    title: "サイトでの見え方（保存前の確認）",
-    wide: true,
-    body: [h("div", { class: "chips", role: "group", "aria-label": "画面の幅" }, widthButtons), h("div", { class: "preview-wrap" }, frame)],
-  });
+</div>`;
 }
 
 // ===== 保存 =====
@@ -454,40 +394,3 @@ function validate() {
   state.gallery.forEach((p, j) => !p.alt.trim() && errors.push(`ギャラリーの${j + 1}枚目の写真の説明が空です`));
   return errors;
 }
-
-async function save() {
-  const errors = validate();
-  if (errors.length) {
-    await openDialog({ title: "保存できません", body: [h("p", {}, "次のところを直してください．"), h("ul", {}, errors.map((e) => h("li", {}, e)))] });
-    return;
-  }
-  const btn = root.querySelector(".savebar .btn--primary");
-  btn.disabled = true;
-  btn.textContent = "保存しています…";
-  const used = usedImages();
-  const images = [...state.pending].filter(([path]) => used.has(path)).map(([path, base64]) => ({ path: `docs/${path}`, base64 }));
-  const text = serialize();
-  try {
-    await commit(`update:行事紹介を更新する（編集画面から．${ctx.user.login}）`, {
-      files: [{ path: FILE, text }, ...images],
-      expect: { [FILE]: state.sha },
-    });
-    state.savedText = text;
-    state.pending.clear();
-    state.sha = (await readFile(FILE)).sha;
-    ctx.toast("保存しました．1〜2分でサイトに反映されます．");
-    changed();
-  } catch (e) {
-    if (e instanceof ConflictError) {
-      await openDialog({
-        title: "保存できませんでした",
-        body: h("p", {}, "この画面を開いた後に，ほかの人が行事紹介を保存しています．ページを再読み込みして，最新の内容からやり直してください（今の変更は消えます）．"),
-      });
-    } else {
-      ctx.toast(`保存できませんでした：${e.message}`, { error: true });
-    }
-    btn.disabled = false;
-    btn.textContent = "保存する";
-  }
-}
-
