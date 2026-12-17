@@ -1,0 +1,29 @@
+# 就職先（Pages CMS の「就職先」で編集する．書いてある順番でサイトに並ぶ）
+periods:
+  - title_ja: 2020年以降〜現在
+    title_en: 2020 – present
+    companies:
+      - name: アクセンチュア
+      - name: NTTドコモ
+      - name: NTTドコモソリューションズ
+        former: NTTコムウェア
+      - name: NTT西日本
+      - name: 日本電気（NEC）
+      - name: 野村総合研究所
+      - name: パナソニック
+      - name: パナソニック エンターテインメント&コミュニケーション
+      - name: 富士通
+      - name: 三菱電機
+  - title_ja: 2020年以前
+    title_en: Before 2020
+    companies:
+      - name: 九州電力
+      - name: スズキ
+      - name: 九州旅客鉄道（JR九州）
+      - name: 東芝
+        former: 東芝ソリューション
+      - name: 日本電気（NEC）
+      - name: 富士通
+      - name: 三菱電機
+      - name: 富士電機
+      - name: 宮崎市役所

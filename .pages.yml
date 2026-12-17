@@ -2,10 +2,11 @@
 # 研究室メンバーが GitHub でログインし，ブラウザのフォームからニュースを追加・編集するためのもの
 #
 # しくみ：
-#   1. Pages CMS で保存すると，content/news/（ニュース．1件1ファイル）や content/members/（メンバー．1人1ファイル）にコミットされる
+#   1. Pages CMS で保存すると，content/news/（ニュース．1件1ファイル）や content/members/（メンバー．1人1ファイル），content/careers.yml（就職先）にコミットされる
 #   2. GitHub Actions（.github/workflows/content.yml）が確かめて，サイトのファイルを作り直してコミットする
 #      ニュース → docs/data/news.json（サイトが読んで一覧・詳細ページを表示する）
 #      メンバー → docs/members.html の自動で作る部分
+#      就職先   → docs/careers.html の自動で作る部分
 
 # アップロードした画像の置き場所（input：リポジトリ内の場所，output：サイトからの場所）
 # ニュースの写真は images/news/，メンバーの写真は images/members/ のフォルダに入れる
@@ -245,3 +246,44 @@ content:
               value: "{fields.name}"
               label: "{fields.name}（{fields.role}）"
               search: name
+
+  - name: careers
+    label: 就職先
+    description: 期間の行を開くと，その期間の会社が1行ずつ並びます．左の点々をつかんで上下に動かすと，サイトでの並び順が変わります．一番下の追加ボタンで会社（または期間）を追加します．保存すると1〜2分でサイトに反映されます．
+    type: file
+    path: content/careers.yml
+    format: yaml
+    fields:
+      - name: periods
+        label: 期間
+        type: object
+        list:
+          collapsible:
+            collapsed: true
+            summary: "{title_ja}"
+        fields:
+          - name: title_ja
+            label: 見出し（例：2020年以降〜現在）
+            type: string
+            required: true
+          - name: title_en
+            label: 見出し（英語）
+            description: 英語表示のときに出る（例：2020 – present）
+            type: string
+          - name: companies
+            label: 会社
+            description: 同じ期間の中で同じ会社は1回だけ書く．並びは社名の読みの五十音順（英字の社名もカタカナ読みで並べる．例：NTT＝エヌティーティー）
+            type: object
+            list:
+              collapsible:
+                collapsed: true
+                summary: "{name}"
+            fields:
+              - name: name
+                label: 会社名（今の社名）
+                type: string
+                required: true
+              - name: former
+                label: 旧社名（任意）
+                description: 社名が変わった会社だけ，その学生が入ったときの社名を書く．サイトでは「（旧：○○）」と出る
+                type: string
