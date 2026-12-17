@@ -541,7 +541,7 @@ function setupContactForm() {
       const res = await fetch(form.dataset.endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (res.ok) {
         form.reset();
-        setStatus(t("送信しました．お問い合わせありがとうございます．内容を確かめて，入力されたメールアドレスに返信します（数日かかることがあります）．", "Your message has been sent. Thank you. We will reply to the email address you entered (this may take a few days)."), "ok");
+        setStatus(t("送信しました．お問い合わせありがとうございます．内容を確かめて，入力されたメールアドレスに返信します．\n※数日かかることがあります", "Your message has been sent. Thank you. We will reply to the email address you entered.\n* It may take a few days."), "ok");
       } else if (res.status === 429) {
         setStatus(t("続けて送られました．1分ほどたってから，もう一度送ってください．", "Please wait about a minute before sending again."), "error");
       } else {
