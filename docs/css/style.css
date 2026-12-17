@@ -3010,6 +3010,7 @@ main .container {
 
 .form-status {
   margin: 0;
+  white-space: pre-line; /* 「※数日かかることがあります」を次の行に出す */
 }
 
 .form-status:empty {
