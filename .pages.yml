@@ -2,7 +2,7 @@
 # 研究室メンバーが GitHub でログインし，ブラウザのフォームからニュースを追加・編集するためのもの
 #
 # しくみ：
-#   1. Pages CMS で保存すると，content/news/（ニュース．1件1ファイル）や content/members.yml（メンバーの一覧）にコミットされる
+#   1. Pages CMS で保存すると，content/news/（ニュース．1件1ファイル）や content/members/（メンバー．1人1ファイル）にコミットされる
 #   2. GitHub Actions（.github/workflows/content.yml）が確かめて，サイトのファイルを作り直してコミットする
 #      ニュース → docs/data/news.json（サイトが読んで一覧・詳細ページを表示する）
 #      メンバー → docs/members.html の自動で作る部分
@@ -95,101 +95,148 @@ content:
 
   - name: members
     label: メンバー
-    description: 1人が1行です．行をクリックするとその人を編集でき，行を動かすと並び順を変えられます（同じグループの中は，この一覧の順番でサイトに並びます）．一番下の追加ボタンでメンバーを追加します．学年が上がったら「グループ」と「役職・学年」を変え，卒業したら削除します．保存すると1〜2分でサイトに反映されます．
+    description: 名前をクリックすると，その人の編集ページが開きます．右上のボタンでメンバーを追加します．学年が上がったら「役職・学年」を変え，卒業したら削除します．並び順は「メンバーの並び順」で変えます．保存すると1〜2分でサイトに反映されます．
+    type: collection
+    path: content/members
+    format: yaml-frontmatter
+    filename: "member-{year}{month}{day}-{hour}{minute}{second}.md"
+    view:
+      primary: name
+      fields: [name, role]
+      search: [name]
+    fields:
+      - name: name
+        label: 名前
+        description: サイトに表示される名前（例：重井 徳貴，LI SHIJIA）．写真がないときは，名前の1文字目が丸の中に出る
+        type: string
+        required: true
+      - name: name_en
+        label: 名前のローマ字（任意）
+        description: プロフィールの名前の横に小さく出る（例：SHIGEI Noritaka）
+        type: string
+      - name: role
+        label: 役職・学年
+        description: 選んだものが名前の下に出て，その見出し（教員・スタッフ → 博士課程 → 研究生 → M2 → M1 → B4）の下に並ぶ．英語表示も自動で出る
+        type: select
+        required: true
+        options:
+          values:
+            - 教授
+            - 准教授
+            - 助教
+            - 技術職員
+            - D3
+            - D2
+            - D1
+            - 研究生
+            - M2
+            - M1
+            - B4
+      - name: photo
+        label: 写真（任意）
+        description: images/members/ のフォルダにアップロードする．正方形に近い写真がきれいに出る
+        type: image
+      - name: profile
+        label: プロフィール（任意）
+        description: 「追加」で項目の種類を選ぶと，その種類用の入力欄が出る．1つでも書くと，名前を押したときにプロフィールの窓が開く．上から順に窓に並ぶ（リンクボタンは一番下）
+        type: block
+        list: true
+        blocks:
+          - name: theme
+            label: 研究テーマ
+            fields:
+              - name: theme_ja
+                label: 研究テーマ
+                type: string
+                required: true
+              - name: theme_en
+                label: 研究テーマ（英語）
+                description: 空なら日本語が出る
+                type: string
+              - name: page
+                label: 研究ページ（任意）
+                description: 選ぶと，研究テーマがそのページへのリンクになる
+                type: select
+                options:
+                  values:
+                      - value: research1.html
+                        label: "research1.html（手術映像理解による外科手技の定量化）"
+                      - value: research2.html
+                        label: "research2.html（地図画像からの土砂災害警戒区域の推定）"
+                      - value: research3.html
+                        label: "research3.html（Visual SLAM の自己位置推定精度と安定性の評価）"
+                      - value: research4.html
+                        label: "research4.html（インダクタのデータ駆動モデリング）"
+                      - value: research5.html
+                        label: "research5.html（熊本城石垣の安定性評価）"
+                      - value: research6.html
+                        label: "research6.html（微細ひび割れの検出精度向上）"
+          - name: hometown
+            label: 出身地・出身校
+            fields:
+              - name: hometown_ja
+                label: 出身地・出身校
+                description: 本人の了承を得てから書く（例：鹿児島県 鹿屋中央高校）
+                type: string
+                required: true
+              - name: hometown_en
+                label: 出身地・出身校（英語）
+                description: 空なら日本語が出る
+                type: string
+          - name: item
+            label: その他の項目
+            fields:
+              - name: label_ja
+                label: 項目名（例：所属，学位，研究分野）
+                type: string
+                required: true
+              - name: value_ja
+                label: 内容
+                type: string
+                required: true
+              - name: label_en
+                label: 項目名（英語）
+                description: 空なら日本語が出る
+                type: string
+              - name: value_en
+                label: 内容（英語）
+                description: 空なら日本語が出る
+                type: string
+              - name: link
+                label: リンク先（任意）
+                description: 内容をリンクにするとき（research1.html のようなファイル名，または https:// から始まる URL）
+                type: string
+          - name: button
+            label: リンクボタン
+            fields:
+              - name: label_ja
+                label: ボタンの文字（例：researchmap）
+                type: string
+                required: true
+              - name: label_en
+                label: ボタンの文字（英語）
+                type: string
+              - name: url
+                label: リンク先（https:// から始まる URL）
+                type: string
+                required: true
+
+  - name: members-order
+    label: メンバーの並び順
+    description: 行を動かすと，サイトでの並び順が変わります．同じ役職・学年のグループの中が，この順番で並びます（グループの順は 教員・スタッフ → 博士課程 → 研究生 → M2 → M1 → B4 で固定）．ここに入っていない人は，そのグループの最後に並びます．
     type: file
-    path: content/members.yml
+    path: content/members-order.yml
     format: yaml
     fields:
-      - name: members
-        label: メンバーの一覧
+      - name: order
+        label: 並び順
         type: object
-        list:
-          collapsible:
-            collapsed: true
-            summary: "{name}（{role_ja}）"
+        list: true
         fields:
-          - name: name
-            label: 名前
-            description: サイトに表示される名前（例：重井 徳貴，LI SHIJIA）．写真がないときは，名前の1文字目が丸の中に出る
-            type: string
-            required: true
-          - name: name_en
-            label: 名前のローマ字（任意）
-            description: プロフィールの名前の横に小さく出る（例：SHIGEI Noritaka）
-            type: string
-          - name: group
-            label: グループ
-            description: どの見出しの下に並ぶか（教員・スタッフ → 博士課程 → 研究生 → M2 → M1 → B4 の順）．同じグループの中は，この一覧の順番で並ぶ．人数は自動で数える
-            type: select
-            required: true
+          - name: member
+            label: メンバー
+            type: reference
             options:
-              values:
-                - value: faculty
-                  label: 教員・スタッフ
-                - value: doctor
-                  label: 博士課程
-                - value: research
-                  label: 研究生
-                - value: m2
-                  label: 修士2年（M2）
-                - value: m1
-                  label: 修士1年（M1）
-                - value: b4
-                  label: 学部4年（B4）
-          - name: role_ja
-            label: 役職・学年
-            description: 名前の下に出る（例：教授，技術職員，D3，M2，研究生）
-            type: string
-            required: true
-          - name: role_en
-            label: 役職・学年（英語・任意）
-            description: 英語表示のときに出る（例：Professor）．M2 のように日本語と同じなら空でよい
-            type: string
-          - name: photo
-            label: 写真（任意）
-            description: images/members/ のフォルダにアップロードする．正方形に近い写真がきれいに出る
-            type: image
-          - name: profile
-            label: プロフィール（任意）
-            description: 項目かリンクボタンを書くと，名前を押したときにプロフィールの窓が開く．空のままなら名前は押せない
-            type: object
-            fields:
-              - name: items
-                label: 項目
-                description: 研究テーマ，出身地・出身校など．出身地・出身校は本人の了承を得てから書く
-                type: object
-                list: true
-                fields:
-                  - name: label_ja
-                    label: 項目名（例：研究テーマ）
-                    type: string
-                  - name: value_ja
-                    label: 内容
-                    type: string
-                  - name: label_en
-                    label: 項目名（英語）
-                    description: 空なら日本語が出る
-                    type: string
-                  - name: value_en
-                    label: 内容（英語）
-                    description: 空なら日本語が出る
-                    type: string
-                  - name: link
-                    label: リンク先（任意）
-                    description: 内容をリンクにするとき（例：研究ページの research1.html，または https:// から始まる URL）
-                    type: string
-              - name: links
-                label: リンクボタン
-                description: プロフィールの下に並ぶボタン（例：研究者総覧，researchmap）
-                type: object
-                list: true
-                fields:
-                  - name: label_ja
-                    label: ボタンの文字
-                    type: string
-                  - name: label_en
-                    label: ボタンの文字（英語）
-                    type: string
-                  - name: url
-                    label: リンク先（https:// から始まる URL）
-                    type: string
+              collection: members
+              label: "{fields.name}（{fields.role}）"
+              search: name

@@ -1,4 +1,5 @@
-// content/members.yml（メンバーの一覧。Pages CMS の「メンバー」から追加・編集・並び替えする）を確かめ、
+// content/members/*.md（メンバー1人が1ファイル。Pages CMS の「メンバー」から追加・編集する）と
+// content/members-order.yml（並び順。Pages CMS の「メンバーの並び順」で並び替える）を確かめ、
 // docs/members.html の自動で作る部分（members:faculty と members:students の印の間）を作り直す
 //
 //   npm run build:members   … members.html を作り直す（GitHub Actions が保存のたびに自動で実行する）
@@ -6,11 +7,12 @@
 //
 // 問題が1つでもあれば members.html は書き換えずに失敗にする
 // できあがるのはふつうの HTML なので、JavaScript が動かない環境でも表示され、名前を押すとプロフィールが開く（js/main.js の setupDialogs）
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 
-const SRC = "content/members.yml";
+const SRC = "content/members";
+const ORDER = "content/members-order.yml";
 const PAGE = "docs/members.html";
 const SITE = "docs";
 const checkOnly = process.argv.includes("--check");
@@ -26,6 +28,21 @@ const GROUPS = {
   b4: { ja: "学部4年（B4）", en: "Undergraduate 4th Year (B4)" },
 };
 
+// 役職・学年（Pages CMS で選ぶ）→ どのグループに並ぶか，英語の表示
+const ROLES = {
+  教授: { group: "faculty", en: "Professor" },
+  准教授: { group: "faculty", en: "Associate Professor" },
+  助教: { group: "faculty", en: "Assistant Professor" },
+  技術職員: { group: "faculty", en: "Technical Staff" },
+  D3: { group: "doctor", en: "D3" },
+  D2: { group: "doctor", en: "D2" },
+  D1: { group: "doctor", en: "D1" },
+  研究生: { group: "research", en: "Research Student" },
+  M2: { group: "m2", en: "M2" },
+  M1: { group: "m1", en: "M1" },
+  B4: { group: "b4", en: "B4" },
+};
+
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
 const toSitePunctuation = (text) => text.replace(/、/g, "，").replace(/。/g, "．");
 const esc = (text) =>
@@ -38,69 +55,82 @@ const isSafeUrl = (url) => isExternal(url) || /^[\w-]+\.html(#[\w-]*)?$/.test(ur
 const errors = [];
 const members = [];
 
-let list = [];
-try {
-  const data = parse(readFileSync(SRC, "utf8").replace(/^\uFEFF/, "")) ?? {};
-  list = Array.isArray(data.members) ? data.members : [];
-} catch (e) {
-  console.error(`${SRC} を読み取れません（${e.message.split("\n")[0]}）`);
-  process.exit(1);
-}
-
-// 一覧の順番が，同じグループの中での表示の順番になる
-for (const [index, raw] of list.entries()) {
-  const d = raw && typeof raw === "object" ? raw : {};
-  const where = `${SRC} の${index + 1}人目（${str(d.name) || "名前なし"}）`;
+for (const file of readdirSync(SRC).filter((f) => f.endsWith(".md")).sort()) {
+  const where = `${SRC}/${file}`;
+  const text = readFileSync(join(SRC, file), "utf8").replace(/^\uFEFF/, "");
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) {
+    errors.push(`${where}: 先頭の --- で囲まれた部分がありません`);
+    continue;
+  }
+  let d;
+  try {
+    d = parse(m[1]) ?? {};
+  } catch (e) {
+    errors.push(`${where}: 読み取れません（${e.message.split("\n")[0]}）`);
+    continue;
+  }
+  const role = ROLES[str(d.role)];
 
   const member = {
-    id: `member-${String(index + 1).padStart(2, "0")}`,
+    path: `${SRC}/${file}`,
+    file,
+    id: file.replace(/\.md$/, "").replace(/[^\w-]/g, "-"),
     name: str(d.name),
     name_en: str(d.name_en),
-    group: str(d.group),
-    role_ja: toSitePunctuation(str(d.role_ja)),
-    role_en: str(d.role_en),
+    group: role ? role.group : "",
+    role_ja: str(d.role),
+    role_en: role ? role.en : "",
     photo: str(d.photo).replace(/^\/+/, "").replace(/^docs\//, ""),
     items: [],
     links: [],
   };
   if (!member.name) errors.push(`${where}: 名前が空です`);
-  if (!(member.group in GROUPS)) errors.push(`${where}: グループを選んでください`);
-  if (!member.role_ja) errors.push(`${where}: 役職・学年が空です`);
+  if (!role) errors.push(`${where}: 役職・学年を選んでください`);
   if (member.photo) {
     const ok = !member.photo.split("/").includes("..") && existsSync(join(SITE, member.photo));
     if (!ok) errors.push(`${where}: 写真（${member.photo}）が見つかりません`);
   }
 
-  const p = d.profile && typeof d.profile === "object" ? d.profile : {};
-  (Array.isArray(p.items) ? p.items : []).forEach((row, i) => {
-    const r = row || {};
-    const item = {
-      label_ja: toSitePunctuation(str(r.label_ja)),
-      label_en: str(r.label_en),
-      value_ja: toSitePunctuation(str(r.value_ja)),
-      value_en: str(r.value_en),
-      link: str(r.link),
+  // プロフィール：Pages CMS で選んだ種類（_block）ごとに欄が違う．上から順に窓に並ぶ（リンクボタンは一番下）
+  (Array.isArray(d.profile) ? d.profile : []).forEach((row, i) => {
+    const r = row && typeof row === "object" ? row : {};
+    const at = `${where}: プロフィールの${i + 1}つ目`;
+    const addItem = (label_ja, label_en, value_ja, value_en, link) => {
+      const item = {
+        label_ja: toSitePunctuation(label_ja),
+        label_en,
+        value_ja: toSitePunctuation(value_ja),
+        value_en,
+        link,
+      };
+      if (!item.label_ja && !item.value_ja) return; // 空なら無視する
+      if (!item.label_ja || !item.value_ja) return errors.push(`${at}は「項目名」と「内容」の両方を書いてください`);
+      if (item.link && !isSafeUrl(item.link))
+        return errors.push(`${at}のリンク先は research1.html のようなファイル名か，https:// から始まる URL にしてください`);
+      member.items.push(item);
     };
-    if (!item.label_ja && !item.value_ja) return; // 空の行は無視する
-    if (!item.label_ja || !item.value_ja) {
-      errors.push(`${where}: プロフィールの${i + 1}行目は「項目」と「内容」の両方を書いてください`);
-      return;
+    switch (str(r._block)) {
+      case "theme":
+        addItem("研究テーマ", "Research theme", str(r.theme_ja), str(r.theme_en), str(r.page));
+        break;
+      case "hometown":
+        addItem("出身地・出身校", "Hometown / Previous school", str(r.hometown_ja), str(r.hometown_en), "");
+        break;
+      case "item":
+        addItem(str(r.label_ja), str(r.label_en), str(r.value_ja), str(r.value_en), str(r.link));
+        break;
+      case "button": {
+        const link = { label_ja: str(r.label_ja), label_en: str(r.label_en), url: str(r.url) };
+        if (!link.label_ja && !link.url) break;
+        if (!link.label_ja || !isSafeUrl(link.url))
+          errors.push(`${at}（リンクボタン）は，ボタンの文字と，https:// から始まる URL（またはサイト内のファイル名）を書いてください`);
+        else member.links.push(link);
+        break;
+      }
+      default:
+        errors.push(`${at}の種類がわかりません（${str(r._block) || "なし"}）`);
     }
-    if (item.link && !isSafeUrl(item.link)) {
-      errors.push(`${where}: プロフィールの${i + 1}行目のリンク先は research1.html のようなファイル名か，https:// から始まる URL にしてください`);
-      return;
-    }
-    member.items.push(item);
-  });
-  (Array.isArray(p.links) ? p.links : []).forEach((row, i) => {
-    const r = row || {};
-    const link = { label_ja: str(r.label_ja), label_en: str(r.label_en), url: str(r.url) };
-    if (!link.label_ja && !link.url) return;
-    if (!link.label_ja || !isSafeUrl(link.url)) {
-      errors.push(`${where}: リンクボタンの${i + 1}つ目は，ボタンの文字と，https:// から始まる URL（またはサイト内のファイル名）を書いてください`);
-      return;
-    }
-    member.links.push(link);
   });
 
   members.push(member);
@@ -112,7 +142,24 @@ if (errors.length) {
   process.exit(1);
 }
 
-// グループごとに，一覧（content/members.yml）に書いてある順に並べる
+// 並び順（content/members-order.yml）．ここにない人は，そのグループの最後に（ファイル名の順で）並ぶ
+// もういない人が残っていても無視する
+const rank = new Map();
+if (existsSync(ORDER)) {
+  try {
+    const o = parse(readFileSync(ORDER, "utf8").replace(/^\uFEFF/, "")) ?? {};
+    (Array.isArray(o.order) ? o.order : []).forEach((row) => {
+      const path = str(row && typeof row === "object" ? row.member : row).replace(/^\/+/, "");
+      if (path && !rank.has(path)) rank.set(path, rank.size);
+    });
+  } catch (e) {
+    console.error(`${ORDER} を読み取れません（${e.message.split("\n")[0]}）`);
+    process.exit(1);
+  }
+}
+const pos = (mb) => (rank.has(mb.path) ? rank.get(mb.path) : Infinity);
+members.sort((a, b) => pos(a) - pos(b) || a.file.localeCompare(b.file));
+
 const byGroup = {};
 Object.keys(GROUPS).forEach((g) => (byGroup[g] = []));
 members.forEach((mb) => byGroup[mb.group].push(mb));

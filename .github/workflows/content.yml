@@ -1,6 +1,6 @@
 # Pages CMS で編集するデータ（content/ の中）が変わったら，確かめてからサイトのファイルを作り直す
 #   ラボニュース：content/news/*.md    → docs/data/news.json（scripts/build-news.mjs）
-#   メンバー    ：content/members.yml  → docs/members.html の自動で作る部分（scripts/build-members.mjs）
+#   メンバー    ：content/members/*.md と members-order.yml → docs/members.html の自動で作る部分（scripts/build-members.mjs）
 # - push（Pages CMS で保存したときもこれ）：作り直して，変わっていればコミットし，GitHub Pages を更新する
 # - PR：確かめるだけ
 # 問題があると Actions タブ（と PR）に赤い×が付き，どのファイルの何が問題かが表示される（サイトのファイルは変わらない）
