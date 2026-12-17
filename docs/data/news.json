@@ -1,17 +1,6 @@
 {
   "items": [
     {
-      "id": "2026-12-17-032056",
-      "date": "2026-12-17",
-      "category": "news",
-      "title_ja": "テスト投稿",
-      "title_en": "test",
-      "detail": {
-        "body_ja": "<p>テスト</p>",
-        "body_en": "<p>tesut</p>"
-      }
-    },
-    {
       "id": "2026-11-04-news",
       "date": "2026-11-04",
       "category": "news",
