@@ -5,6 +5,7 @@
 import { parse, stringify } from "../../vendor/yaml.js";
 import { readFile, listDir, commit, ConflictError } from "../github.js";
 import { h } from "../ui.js";
+import { icon } from "../icons.js";
 import { openDialog, confirmDialog } from "../dialog.js";
 import { openEditor, textField, isBlank } from "../editor.js";
 import { fileToJpeg, newImagePath } from "../images.js";
@@ -301,29 +302,126 @@ async function renderItem(main, ctx, param) {
     };
     update();
 
-    const insert = (before, after = "", placeholder = "") => {
-      const { selectionStart: s, selectionEnd: e, value } = area;
-      const selected = value.slice(s, e) || placeholder;
-      area.setRangeText(before + selected + after, s, e, "end");
-      area.setSelectionRange(s + before.length, s + before.length + selected.length);
+    const fire = () => {
       area.focus();
       area.dispatchEvent(new Event("input"));
     };
-    const linePrefix = (prefix) => {
+    // 選んだ文字を記号ではさむ（もう一度押すと外す）
+    const wrap = (before, after, placeholder) => {
+      const { selectionStart: s, selectionEnd: e, value } = area;
+      if (e > s && value.slice(s - before.length, s) === before && value.slice(e, e + after.length) === after) {
+        area.setRangeText(value.slice(s, e), s - before.length, e + after.length, "select");
+        return fire();
+      }
+      const sel = value.slice(s, e);
+      if (sel.length > before.length + after.length && sel.startsWith(before) && sel.endsWith(after)) {
+        area.setRangeText(sel.slice(before.length, sel.length - after.length), s, e, "select");
+        return fire();
+      }
+      const text = sel || placeholder;
+      area.setRangeText(before + text + after, s, e, "end");
+      area.setSelectionRange(s + before.length, s + before.length + text.length);
+      fire();
+    };
+    // 選んだ行（またはカーソルのある行）の頭を変える
+    const MARK = /^(\s*)(?:[-*+]\s|\d+[.)]\s|>\s?|#{1,6}\s)?/;
+    const editLines = (fn) => {
       const { selectionStart: s, selectionEnd: e, value } = area;
       const start = value.lastIndexOf("\n", s - 1) + 1;
-      const lines = value.slice(start, e).split("\n").map((l, i) => (prefix === "1. " ? `${i + 1}. ` : prefix) + l);
-      area.setRangeText(lines.join("\n"), start, e, "end");
-      area.focus();
-      area.dispatchEvent(new Event("input"));
+      let end = value.indexOf("\n", e > s && value[e - 1] === "\n" ? e - 1 : e);
+      if (end < 0) end = value.length;
+      const lines = value.slice(start, end).split("\n");
+      area.setRangeText(fn(lines).join("\n"), start, end, "end");
+      fire();
     };
+    const toggleList = (kind) =>
+      editLines((lines) => {
+        const test = { bullet: /^\s*[-*+]\s/, number: /^\s*\d+[.)]\s/, quote: /^\s*>/ }[kind];
+        const filled = lines.filter((l) => l.trim());
+        const all = filled.length > 0 && filled.every((l) => test.test(l)); // すでに全部その形なら外す
+        let i = 0;
+        return lines.map((l) => {
+          const body = l.replace(MARK, "$1");
+          if (all) return body;
+          if (!l.trim() && lines.length > 1) return l;
+          return kind === "bullet" ? `- ${body}` : kind === "number" ? `${++i}. ${body}` : `> ${body}`;
+        });
+      });
+    const setHeading = (level) => editLines((lines) => lines.map((l) => (level ? `${"#".repeat(level)} ` : "") + l.replace(MARK, "$1")));
     const block = (text) => {
       const { selectionStart: s, value } = area;
       const pre = s === 0 || value[s - 1] === "\n" ? (value[s - 2] === "\n" || s === 0 ? "" : "\n") : "\n\n";
       area.setRangeText(`${pre}${text}\n\n`, s, area.selectionEnd, "end");
-      area.focus();
-      area.dispatchEvent(new Event("input"));
+      fire();
+      return s + pre.length; // 入れたところの始まり
     };
+    // 表：行と列の数を選んで，空の表を入れる（1列目が項目になる）
+    const addTable = async () => {
+      const form = { rows: 3, cols: 2 };
+      const num = (key, label, max) =>
+        h("div", { class: "field field--inline" }, [
+          h("label", { for: `tbl-${key}` }, label),
+          h("input", { id: `tbl-${key}`, type: "number", min: 1, max, value: form[key], oninput: (e) => (form[key] = Math.max(1, Math.min(max, Number(e.target.value) || 1))) }),
+        ]);
+      const ok = await openDialog({
+        title: "表を入れる",
+        body: [num("rows", "行の数", 20), num("cols", "列の数", 6), h("p", { class: "hint" }, "1列目は項目名（太字）になります．中身は入れた後に書いてください．")],
+        actions: [
+          { label: "やめる", value: false },
+          { label: "入れる", primary: true, value: true },
+        ],
+      });
+      if (!ok) return;
+      const row = `|${"  |".repeat(form.cols)}`;
+      const lines = [row, `|${" --- |".repeat(form.cols)}`, ...Array.from({ length: form.rows - 1 }, () => row)];
+      const at = block(lines.join("\n"));
+      area.setSelectionRange(at + 2, at + 2); // 最初のます目
+      area.focus();
+    };
+    // Enter で箇条書き・番号・引用を続ける．Tab で表の次のます目へ．Ctrl+B などで書式
+    area.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return; // 日本語の変換中
+      const { selectionStart: s, selectionEnd: en, value } = area;
+      const ls = value.lastIndexOf("\n", s - 1) + 1;
+      let le = value.indexOf("\n", s);
+      if (le < 0) le = value.length;
+      if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && s === en) {
+        const m = value.slice(ls, s).match(/^(\s*)(?:([-*+])|(\d+)([.)])|(>))(\s+)(.*)$/);
+        if (!m) return;
+        e.preventDefault();
+        if (!m[7].trim() && !value.slice(s, le).trim()) {
+          area.setRangeText("\n", ls, le, "end"); // 空の項目で Enter：箇条書きを終え，1行あけて ふつうの文に戻る
+        } else {
+          const marker = m[2] || (m[3] ? `${Number(m[3]) + 1}${m[4]}` : ">");
+          area.setRangeText(`\n${m[1]}${marker} `, s, en, "end");
+        }
+        return fire();
+      }
+      if (e.key === "Tab" && !e.shiftKey && value.slice(ls, le).trimStart().startsWith("|")) {
+        let next = value.indexOf("|", s);
+        if (next >= 0 && next < le && value.slice(next + 1, le).includes("|")) {
+          e.preventDefault();
+          return area.setSelectionRange(next + 2, next + 2);
+        }
+        const nl = value.indexOf("\n", le + 1);
+        const nextLine = value.slice(le + 1, nl < 0 ? value.length : nl);
+        if (nextLine.trimStart().startsWith("|")) {
+          e.preventDefault();
+          const skip = /^\s*\|[\s|:-]+\|\s*$/.test(nextLine) && nextLine.includes("-") ? nextLine.length + 1 : 0; // 区切りの行は飛ばす
+          const pos = value.indexOf("|", le + 1 + skip);
+          if (pos >= 0) area.setSelectionRange(pos + 2, pos + 2);
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        const fn = { b: () => wrap("**", "**", "太字"), i: () => wrap("*", "*", "斜体"), u: () => wrap("<u>", "</u>", "下線") }[k];
+        if (fn) {
+          e.preventDefault();
+          fn();
+        }
+      }
+    });
     const addLink = async () => {
       const selected = area.value.slice(area.selectionStart, area.selectionEnd);
       const form = { text: selected, url: "" };
@@ -335,7 +433,10 @@ async function renderItem(main, ctx, param) {
           { label: "入れる", primary: true, value: () => (/^(https?:\/\/|mailto:)\S+$/.test(form.url.trim()) ? true : (alert("リンク先は https:// か mailto: から始めてください．"), undefined)) },
         ],
       });
-      if (ok) insert(`[${form.text || form.url}](${form.url.trim()})`, "", "");
+      if (!ok) return;
+      const { selectionStart: st, selectionEnd: en } = area;
+      area.setRangeText(`[${form.text || form.url}](${form.url.trim()})`, st, en, "end");
+      fire();
     };
     const photoInput = h("input", {
       type: "file",
@@ -359,7 +460,24 @@ async function renderItem(main, ctx, param) {
         }
       },
     });
-    const tool = (label, onclick, title) => h("button", { type: "button", class: "btn btn--small", title, onclick }, label);
+    // Teams と同じ並びのボタン（絵だけなので，名前は読み上げと，ポインターを合わせたときに出す）
+    const tool = (name, content, onclick, extra = {}) =>
+      h("button", { type: "button", class: "md-tool", title: name, "aria-label": name, onmousedown: (e) => e.preventDefault(), onclick, ...extra }, content);
+    const sep = () => h("span", { class: "md-sep", "aria-hidden": "true" });
+    const sizeMenu = h("div", { class: "md-menu", role: "menu", hidden: true }, [
+      [2, "大きい見出し", "md-menu__h2"],
+      [3, "小さい見出し", "md-menu__h3"],
+      [0, "ふつうの文字", ""],
+    ].map(([lv, label, cls]) =>
+      h("button", { type: "button", role: "menuitem", class: cls, onmousedown: (e) => e.preventDefault(), onclick: () => { sizeMenu.hidden = true; setHeading(lv); } }, label)
+    ));
+    const closeMenu = (e) => {
+      if (!sizeMenu.isConnected) return document.removeEventListener("pointerdown", closeMenu); // 描き直された後
+      if (!sizeMenu.hidden && !sizeMenu.parentElement.contains(e.target)) sizeMenu.hidden = true;
+    };
+    document.addEventListener("pointerdown", closeMenu);
+    sizeMenu.addEventListener("keydown", (e) => e.key === "Escape" && ((sizeMenu.hidden = true), area.focus()));
+    const glyph = (text, cls) => h("span", { class: `md-glyph ${cls}`, "aria-hidden": "true" }, text);
 
     const tabs = [
       ["ja", "日本語"],
@@ -384,20 +502,39 @@ async function renderItem(main, ctx, param) {
       h("div", { class: "chips", role: "group", "aria-label": "本文の言葉" }, tabs),
       h("p", { class: "hint", id: "news-body-hint" }, [
         lang === "ja" ? "日本語の本文です．" : "英語の本文です．空なら英語表示でも日本語の本文が出ます．",
-        "左に書くと，右にサイトでの見え方が出ます．書き方：**太字**，## 見出し，- 箇条書き，| 項目 | 内容 | の表．ボタンでも入れられます．",
+        "左に書くと，右にサイトでの見え方が出ます．上のボタンで書式を付けられます（ポインターを合わせると名前が出ます）．箇条書きや番号は Enter で続き，何も書かずに Enter で終わります．表の中は Tab で次のます目に移ります．",
       ]),
-      h("div", { class: "md-tools", role: "toolbar", "aria-label": "書式" }, [
-        tool("太字", () => insert("**", "**", "太字にする文字"), "選んだ文字を太字にする"),
-        tool("見出し", () => linePrefix("## "), "行を見出しにする"),
-        tool("箇条書き", () => linePrefix("- "), "行を箇条書きにする"),
-        tool("番号", () => linePrefix("1. "), "行を番号つきの箇条書きにする"),
-        tool("リンク", addLink, "リンクを入れる"),
-        tool("表", () => block("| 項目 | 内容 |\n| --- | --- |\n| 日時 | 2026年11月4日 |\n| 場所 | 研究室 |"), "項目と内容の表を入れる"),
-        h("label", { class: "btn btn--small", title: "写真をアップロードして入れる" }, [photoInput, "写真"]),
-      ]),
+      // 上：書式のボタン（横いっぱい），左：入力欄，右：サイトでの見え方
       h("div", { class: "md-split" }, [
-        h("div", {}, [h("label", { for: "news-body", class: "visually-hidden" }, `詳細ページの本文（${lang === "ja" ? "日本語" : "英語"}）`), area]),
-        h("div", { class: "md-view__wrap" }, [h("p", { class: "md-view__label" }, "サイトでの見え方"), view]),
+        h("div", { class: "md-tools", role: "toolbar", "aria-label": "書式" }, [
+          tool("太字（Ctrl+B）", glyph("B", "is-b"), () => wrap("**", "**", "太字")),
+          tool("斜体（Ctrl+I）", glyph("I", "is-i"), () => wrap("*", "*", "斜体")),
+          tool("下線（Ctrl+U）", glyph("U", "is-u"), () => wrap("<u>", "</u>", "下線")),
+          tool("取り消し線", glyph("S", "is-s"), () => wrap("~~", "~~", "取り消し線")),
+          sep(),
+          tool("箇条書き", icon("bullets"), () => toggleList("bullet")),
+          tool("番号つきの箇条書き", icon("numbers"), () => toggleList("number")),
+          sep(),
+          tool("蛍光ペン（目立たせる）", icon("highlight"), () => wrap("<mark>", "</mark>", "目立たせる文字")),
+          h("span", { class: "md-menu-wrap" }, [
+            tool("文字の大きさ（見出し）", icon("textSize"), () => {
+              sizeMenu.hidden = !sizeMenu.hidden;
+              if (!sizeMenu.hidden) sizeMenu.querySelector("button").focus();
+            }, { "aria-haspopup": "menu" }),
+            sizeMenu,
+          ]),
+          sep(),
+          tool("引用", icon("quote"), () => toggleList("quote")),
+          tool("リンク", icon("link"), addLink),
+          tool("コード", icon("code"), () => wrap("`", "`", "コード")),
+          sep(),
+          tool("表", icon("table"), addTable),
+          h("label", { class: "md-tool", title: "写真", "aria-label": "写真" }, [photoInput, icon("image")]),
+          h("span", { class: "md-tools__view", "aria-hidden": "true" }, "サイトでの見え方"),
+        ]),
+        h("div", { class: "md-input-wrap" }, [h("label", { for: "news-body", class: "visually-hidden" }, `詳細ページの本文（${lang === "ja" ? "日本語" : "英語"}）`), area]),
+        h("p", { class: "md-view__label" }, "サイトでの見え方"),
+        view,
       ]),
       notes,
     ]);

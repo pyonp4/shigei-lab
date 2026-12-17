@@ -43,7 +43,7 @@ export async function openEditor(root, ctx, spec) {
       h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "ダッシュボード"), ...(spec.crumbs || []).flatMap(([label, href]) => [" ＞ ", h("a", { href }, label)]), ` ＞ ${spec.title}`]),
       h("h1", {}, spec.heading ? spec.heading(ed.model) : spec.title),
       spec.lead ? h("p", { class: "lead" }, spec.lead) : null,
-      ...spec.draw(ed.model, ed),
+      ...spec.draw(ed.model, ed).filter(Boolean),
       h("div", { class: `savebar${dirty ? " is-dirty" : ""}` }, [
         h("span", { class: "savebar__state", role: "status" }, dirty ? "保存していない変更があります" : "変更はありません"),
         spec.preview ? h("button", { type: "button", class: "btn", onclick: showPreview }, "サイトでの見え方") : null,

@@ -1,0 +1,71 @@
+// お問い合わせ（サイトのフォームから送られたもの）を，ログインの仲立ちの Worker から読む
+import { CONFIG } from "./config.js";
+import { DEMO, getToken } from "./github.js";
+
+export class MessagesError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code; // "not_configured" | "forbidden" | "login" | "not_found" | "network" | …
+  }
+}
+
+async function call(path, { method = "GET", body } = {}) {
+  let res;
+  try {
+    res = await fetch(`${CONFIG.authUrl}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${getToken()}`, ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    throw new MessagesError("network", "お問い合わせを読み込めませんでした（ログインの仲立ちの Worker から返事がありません）");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 404 && path === "/messages") throw new MessagesError("not_configured", "お問い合わせを受け付ける準備がまだです");
+    throw new MessagesError(data.error || "error", data.message || `お問い合わせを読み込めませんでした（${res.status}）`);
+  }
+  if (path === "/messages" && !Array.isArray(data.items)) throw new MessagesError("not_configured", "お問い合わせを受け付ける準備がまだです");
+  return data;
+}
+
+// 一覧（新しい順）．何度も読まないよう1分間覚えておく（メニューの件数とダッシュボードで使う）
+let cache = null;
+export async function listMessages({ fresh = false } = {}) {
+  if (!fresh && cache && cache.time > Date.now() - 60 * 1000) return cache.data;
+  const data = DEMO ? demoList() : await call("/messages");
+  cache = { time: Date.now(), data };
+  return data;
+}
+export const forgetList = () => (cache = null);
+
+export async function getMessage(id) {
+  if (DEMO) return { id, ...demo.get(id) };
+  return call(`/messages/${encodeURIComponent(id)}`);
+}
+export async function setRead(id, read) {
+  forgetList();
+  if (DEMO) {
+    demo.get(id).read = read;
+    return { id, ...demo.get(id) };
+  }
+  return call(`/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { read } });
+}
+export async function deleteMessage(id) {
+  forgetList();
+  if (DEMO) return demo.delete(id);
+  return call(`/messages/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// ===== お試しモードの見本（本物ではない） =====
+const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+const demo = new Map([
+  ["msg:demo-1", { at: ago(2), name: "鹿大 花子", email: "hanako@example.com", subject: "研究室見学について", message: "工学部の3年生です．\n来週，研究室を見学させていただくことはできますか？\n火曜日か木曜日の午後だと助かります．", lang: "ja", read: false }],
+  ["msg:demo-2", { at: ago(30), name: "Taro Example", email: "taro@example.com", subject: "Question about your research", message: "Hello,\nI read about your work on surgical video understanding. Could you share the paper?\n\nBest regards,\nTaro", lang: "en", read: false }],
+  ["msg:demo-3", { at: ago(24 * 9), name: "株式会社サンプル 採用担当", email: "recruit@example.co.jp", subject: "インターンシップのご案内", message: "いつもお世話になっております．\n来年度のインターンシップのご案内をお送りします．", lang: "ja", read: true }],
+]);
+function demoList() {
+  const items = [...demo].map(([id, m]) => ({ id, at: m.at, name: m.name, subject: m.subject, read: m.read }));
+  return { demo: true, items, unread: items.filter((i) => !i.read).length };
+}

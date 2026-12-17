@@ -3,6 +3,7 @@ import { CONFIG } from "./config.js";
 import { DEMO, takeTokenFromUrl, getToken, logout, loginUrl, whoAmI, GitHubError } from "./github.js";
 import { h, toast } from "./ui.js";
 import { icon } from "./icons.js";
+import { listMessages } from "./messages.js";
 
 // 左のメニュー．id はページの場所（#/news など）．module は sections/ の中のファイル
 const NAV = [
@@ -10,6 +11,7 @@ const NAV = [
     group: "",
     items: [
       { id: "", module: "home", label: "ダッシュボード", icon: "home" },
+      { id: "inbox", module: "inbox", label: "お問い合わせ", icon: "mail" },
       { id: "analytics", module: "analytics", label: "アクセス解析", icon: "chart" },
     ],
   },
@@ -92,7 +94,9 @@ function showNav() {
         h(
           "ul",
           {},
-          g.items.map((p) => h("li", {}, h("a", { href: `#/${p.id}`, "data-page": p.id }, [icon(p.icon), h("span", {}, p.label)])))
+          g.items.map((p) =>
+            h("li", {}, h("a", { href: `#/${p.id}`, "data-page": p.id }, [icon(p.icon), h("span", {}, p.label), h("span", { class: "side__badge", hidden: true })]))
+          )
         ),
       ])
     ),
@@ -147,6 +151,7 @@ async function route() {
   const id = location.hash.replace(/^#\/?/, "").split("/")[0];
   const page = PAGES.find((p) => p.id === id) || PAGES[0];
   markNav(page.id);
+  refreshBadges();
   document.title = page.id ? `${page.label}｜重井研究室 編集画面` : "重井研究室 編集画面";
   main.replaceChildren(h("p", { class: "loading" }, "読み込み中です…"));
   try {
@@ -157,6 +162,20 @@ async function route() {
   }
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
+}
+
+// メニューの「お問い合わせ」に，まだ読んでいない件数を出す（count を渡さないときは読み直す）
+export async function refreshBadges(count) {
+  const badge = nav.querySelector('a[data-page="inbox"] .side__badge');
+  if (!badge) return;
+  try {
+    const n = count ?? (await listMessages()).unread;
+    badge.hidden = !n;
+    badge.textContent = n ? String(n) : "";
+    badge.setAttribute("aria-label", `未読 ${n}件`);
+  } catch {
+    badge.hidden = true; // 準備がまだのときなどは出さない
+  }
 }
 
 start();

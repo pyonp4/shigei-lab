@@ -2929,7 +2929,6 @@ main .container {
 }
 
 /* ---------- お問い合わせフォーム（contact.html） ---------- */
-/* 今は準備中で入力できない（fieldset の disabled）。使えるようにしたら，下の「準備中の見た目」を消す */
 .contact-form {
   margin-top: 24px;
 }
@@ -2978,16 +2977,54 @@ main .container {
   font-weight: 700;
 }
 
-/* 準備中の見た目：入力欄は灰色，ボタンは押せない */
-.contact-form__fields:disabled input,
-.contact-form__fields:disabled textarea {
-  background: var(--color-bg-sub);
-  cursor: not-allowed;
+/* 送っている間は押せない */
+.contact-form__fields:disabled button.btn {
+  opacity: 0.6;
+  cursor: progress;
 }
 
-.contact-form__fields:disabled button.btn {
-  opacity: 0.5;
-  cursor: not-allowed;
+/* ロボット対策の欄（人には見えない．読み上げにも出さない） */
+.form-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.form-note {
+  margin: 0;
+  color: var(--color-text-sub);
+  font-size: 0.9em;
+}
+
+.form-field [aria-invalid="true"] {
+  border: 2px solid #b3261e;
+}
+
+.form-error {
+  margin: 0;
+  color: #b3261e;
+  font-weight: 700;
+}
+
+.form-status {
+  margin: 0;
+}
+
+.form-status:empty {
+  display: none;
+}
+
+.form-status.is-ok,
+.form-status.is-error {
+  padding: 12px 16px;
+  border-left: 4px solid var(--color-accent);
+  background: var(--color-bg-sub);
+}
+
+.form-status.is-error {
+  border-left-color: #b3261e;
 }
 
 /* ---------- 文章の横に小さめの写真を並べる（ゼミ紹介の OB・OG 講演会など） ---------- */
