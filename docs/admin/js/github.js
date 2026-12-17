@@ -165,7 +165,31 @@ async function currentSha(path, ref) {
 
 // 保存の後，サイトに反映されたか（GitHub Actions の結果）を見る
 export async function latestRuns() {
-  if (DEMO) return [];
+  if (DEMO) return [{ name: "サイトのデータの更新", status: "completed", conclusion: "success", created_at: new Date(Date.now() - 3 * 3600e3).toISOString(), html_url: "" }];
   const data = await api(`${repoPath}/actions/runs?branch=${CONFIG.branch}&per_page=5`);
   return data.workflow_runs || [];
+}
+
+// 最近の保存（人が保存したものだけ．GitHub Actions の自動のコミットとマージは除く）
+export async function recentCommits(count = 8) {
+  if (DEMO) {
+    const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+    return [
+      { message: "update:ラボニュース「情報・生体工学PGのB3を対象に研究室紹介を行いました」を更新する（編集画面から．demo）", name: "お試し", login: "demo", avatar: "", date: ago(3), url: "" },
+      { message: "update:メンバーの並び順を変える（編集画面から．demo）", name: "お試し", login: "demo", avatar: "", date: ago(28), url: "" },
+      { message: "update:行事紹介を更新する（編集画面から．demo）", name: "お試し", login: "demo", avatar: "", date: ago(24 * 6), url: "" },
+    ];
+  }
+  const data = await api(`${repoPath}/commits?sha=${CONFIG.branch}&per_page=40`);
+  return data
+    .filter((c) => c.parents?.length === 1 && !/\[bot\]$/.test(c.author?.login || c.commit.author?.name || ""))
+    .slice(0, count)
+    .map((c) => ({
+      message: c.commit.message.split("\n")[0],
+      name: c.commit.author?.name || c.author?.login || "",
+      login: c.author?.login || "",
+      avatar: c.author?.avatar_url || "",
+      date: c.commit.author?.date || c.commit.committer?.date,
+      url: c.html_url,
+    }));
 }

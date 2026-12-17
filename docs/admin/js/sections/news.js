@@ -79,7 +79,7 @@ async function renderList(main, ctx) {
   );
   draw();
   main.replaceChildren(
-    h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "編集画面のトップ"), " ＞ ラボニュース"]),
+    h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "ダッシュボード"), " ＞ ラボニュース"]),
     h("h1", {}, "ラボニュース"),
     h("p", { class: "lead" }, "タイトルを押すと，そのニュースの編集ページが開きます．"),
     h("p", {}, h("a", { class: "btn btn--primary", href: "#/news/new" }, "＋ ニュースを追加")),
@@ -129,7 +129,7 @@ async function renderItem(main, ctx, param) {
     title: isNew ? "ニュースを追加" : "ニュースの編集",
     heading: () => (isNew ? "ニュースを追加" : "ニュースの編集"),
     crumbs: [["ラボニュース", "#/news"]],
-    message: isNew ? "ラボニュースを追加する" : "ラボニュースを更新する",
+    message: (m) => `ラボニュース「${(m.title_ja || "").trim().slice(0, 40)}」を${isNew ? "追加" : "更新"}する`,
     newText: isNew ? `---\ndate: "${today()}"\ncategory: news\ntitle_ja: ""\ntitle_en: ""\n---\n` : undefined,
     lead: "書き終わったら，下の「保存する」を押してください．保存すると1〜2分でサイトに反映されます．",
 

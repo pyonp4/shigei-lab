@@ -40,7 +40,7 @@ export async function openEditor(root, ctx, spec) {
   function draw() {
     const dirty = ed.isDirty();
     root.replaceChildren(
-      h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "編集画面のトップ"), ...(spec.crumbs || []).flatMap(([label, href]) => [" ＞ ", h("a", { href }, label)]), ` ＞ ${spec.title}`]),
+      h("p", { class: "crumbs" }, [h("a", { href: "#/" }, "ダッシュボード"), ...(spec.crumbs || []).flatMap(([label, href]) => [" ＞ ", h("a", { href }, label)]), ` ＞ ${spec.title}`]),
       h("h1", {}, spec.heading ? spec.heading(ed.model) : spec.title),
       spec.lead ? h("p", { class: "lead" }, spec.lead) : null,
       ...spec.draw(ed.model, ed),
@@ -106,7 +106,8 @@ export async function openEditor(root, ctx, spec) {
     btn.textContent = "保存しています…";
     const text = spec.serialize(ed.model);
     try {
-      await commit(`update:${spec.message}（編集画面から．${ctx.user.login}）`, {
+      const message = typeof spec.message === "function" ? spec.message(ed.model) : spec.message;
+      await commit(`update:${message}（編集画面から．${ctx.user.login}）`, {
         files: [{ path: spec.file, text }, ...(spec.extraFiles ? spec.extraFiles(ed.model) : [])],
         expect: { [spec.file]: ed.sha, ...(spec.extraExpect ? spec.extraExpect(ed.model) : {}) },
       });

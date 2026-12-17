@@ -158,7 +158,7 @@ async function renderMember(main, ctx, param) {
     title: isNew ? "メンバーを追加" : "メンバーの編集",
     heading: () => (isNew ? "メンバーを追加" : `${originalName || "（名前なし）"} さんの編集`),
     crumbs: [["メンバー", "#/members"]],
-    message: isNew ? "メンバーを追加する" : "メンバーを更新する",
+    message: (m) => `メンバー「${(m.name || "").trim()}」を${isNew ? "追加" : "更新"}する`,
     newText: isNew ? "---\nname: \"\"\nrole: \"\"\n---\n" : undefined,
     lead: "書き終わったら，下の「保存する」を押してください．保存すると1〜2分でサイトに反映されます．",
 
