@@ -26,9 +26,16 @@ content:
     fields:
       - name: date
         label: 日付
-        description: 2026-11-04 の形（半角）．日がわからないときは 2026-09 のように年と月だけ
-        type: string
+        description: カレンダーから選ぶ
+        type: date
         required: true
+        options:
+          format: yyyy-MM-dd
+      - name: month_only
+        label: 日はわからない（年月だけ表示する）
+        description: チェックすると，サイトには 2026.09 のように年と月だけ表示される（日付の日は何日でもよい）
+        type: boolean
+        default: false
       - name: category
         label: カテゴリー
         type: select

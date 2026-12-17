@@ -34,8 +34,16 @@ for (const file of readdirSync(SRC).filter((f) => f.endsWith(".md")).sort()) {
   }
 
   const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
+
+  // 日付：カレンダーの入力（2026-11-04）のほか，2026/11/04 や 2026/1/4 と手で書いても受け付ける
+  // 「日はわからない」（month_only）が付いていれば，サイトには 2026.09 のように年月だけ出す
+  let date = data.date instanceof Date ? data.date.toISOString().slice(0, 10) : str(data.date);
+  const parts = date.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (parts) date = `${parts[1]}-${parts[2].padStart(2, "0")}-${parts[3].padStart(2, "0")}`;
+  if (data.month_only === true && /^\d{4}-\d{2}-\d{2}$/.test(date)) date = date.slice(0, 7);
+
   const item = {
-    date: str(data.date),
+    date,
     category: str(data.category),
     // 入力欄で改行しても1行にする（日本語はそのままつなぎ，英語は空白でつなぐ）
     title_ja: str(data.title_ja).replace(/\s*\n\s*/g, ""),
@@ -44,7 +52,7 @@ for (const file of readdirSync(SRC).filter((f) => f.endsWith(".md")).sort()) {
   if (str(data.link)) item.link = str(data.link);
 
   if (!/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/.test(item.date)) {
-    errors.push(`${where}: 日付は 2026-11-04（日が不明なら 2026-09）の形で書いてください（今：${item.date || "空"}）`);
+    errors.push(`${where}: 日付をカレンダーから選んでください（今：${str(data.date) || "空"}）`);
   }
   if (!CATEGORIES.includes(item.category)) {
     errors.push(`${where}: カテゴリーを選んでください`);
