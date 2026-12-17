@@ -10,24 +10,14 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import sizeOf from "image-size";
+import { JOIN, TIMELINE_SIZES, GALLERY_SIZES, toSitePunctuation, renderTimeline, renderGallery } from "../docs/admin/js/render/events.js";
 
 const SRC = "content/events.yml";
 const PAGE = "docs/events.html";
 const SITE = "docs";
 const checkOnly = process.argv.includes("--check");
 
-// 参加の表示
-const JOIN = {
-  all: { ja: "（全員参加）", en: "(All members)" },
-  free: { ja: "（参加自由）", en: "(Anyone welcome)" },
-  none: null,
-};
-
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
-const toSitePunctuation = (text) => text.replace(/、/g, "，").replace(/。/g, "．");
-const esc = (text) =>
-  String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const en = (ja, enText) => (enText && enText !== ja ? ` data-en="${esc(esc(enText))}"` : "");
 
 let data;
 try {
@@ -39,23 +29,25 @@ try {
 
 const errors = [];
 
-// 写真1枚を確かめて <img> にする
-const photo = (raw, where) => {
+// 写真1枚を確かめる（縦横の大きさは画像から読む）
+const photo = (raw, where, sizes, plain) => {
   const r = raw && typeof raw === "object" ? raw : {};
   const src = str(r.image).replace(/^\/+/, "").replace(/^docs\//, "");
   const alt = toSitePunctuation(str(r.alt));
+  const size = str(r.size) || plain;
   if (!src && !alt) return null; // 空なら無視する
   if (!src) return errors.push(`${where}：写真が選ばれていません`), null;
   if (src.split("/").includes("..") || !existsSync(join(SITE, src)))
     return errors.push(`${where}：写真（${src}）が見つかりません`), null;
   if (!alt) return errors.push(`${where}：写真の説明（何が写っているか）を書いてください`), null;
-  let size;
+  if (!(size in sizes)) return errors.push(`${where}：写真の大きさ（${size}）がわかりません`), null;
+  let dim;
   try {
-    size = sizeOf(join(SITE, src));
+    dim = sizeOf(join(SITE, src));
   } catch {
     return errors.push(`${where}：写真（${src}）を読み取れません`), null;
   }
-  return `<img src="${esc(src)}" width="${size.width}" height="${size.height}" loading="lazy" alt="${esc(alt)}">`;
+  return { src, width: dim.width, height: dim.height, alt, size };
 };
 
 const events = [];
@@ -76,13 +68,13 @@ const events = [];
   if (!ev.text_ja) errors.push(`${where}：説明が空です`);
   if (!(ev.join in JOIN)) errors.push(`${where}：参加を選んでください`);
   ev.photos = (Array.isArray(e.photos) ? e.photos : [])
-    .map((p, j) => photo(p, `${where}の${j + 1}枚目の写真`))
+    .map((p, j) => photo(p, `${where}の${j + 1}枚目の写真`, TIMELINE_SIZES, "auto"))
     .filter(Boolean);
   events.push(ev);
 });
 
 const gallery = (Array.isArray(data.gallery) ? data.gallery : [])
-  .map((p, j) => photo(p, `ギャラリーの${j + 1}枚目`))
+  .map((p, j) => photo(p, `ギャラリーの${j + 1}枚目`, GALLERY_SIZES, "normal"))
   .filter(Boolean);
 
 if (errors.length) {
@@ -91,25 +83,8 @@ if (errors.length) {
   process.exit(1);
 }
 
-const timelineHtml = [
-  `<ol class="timeline">`,
-  ...events.flatMap((ev) => {
-    const join = JOIN[ev.join];
-    const lines = [
-      `  <li>`,
-      `    <span class="timeline-month"${en(ev.month_ja, ev.month_en)}>${esc(ev.month_ja)}</span>`,
-      `    <h3${en(ev.title_ja, ev.title_en)}>${esc(ev.title_ja)}</h3>` +
-        (join ? `<span class="timeline-join" data-en="${esc(join.en)}">${join.ja}</span>` : ""),
-      `    <p${en(ev.text_ja, ev.text_en)}>${esc(ev.text_ja)}</p>`,
-    ];
-    if (ev.photos.length) lines.push(`    <div class="timeline-photos">`, ...ev.photos.map((p) => `      ${p}`), `    </div>`);
-    lines.push(`  </li>`);
-    return lines;
-  }),
-  `</ol>`,
-].join("\n");
-
-const galleryHtml = [`<div class="event-gallery">`, ...gallery.map((p) => `  ${p}`), `</div>`].join("\n");
+const timelineHtml = renderTimeline(events);
+const galleryHtml = renderGallery(gallery);
 
 const page = readFileSync(PAGE, "utf8");
 const nl = page.includes("\r\n") ? "\r\n" : "\n";

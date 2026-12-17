@@ -359,6 +359,18 @@ content:
                 description: 目の見えない人の読み上げに使う（例：歓迎会のお店で，先生と学生が並んだ集合写真）
                 type: string
                 required: true
+              - name: size
+                label: 大きさ
+                type: select
+                default: auto
+                options:
+                  values:
+                    - value: auto
+                      label: おまかせ（1枚なら横いっぱい，2枚なら半分ずつ）
+                    - value: full
+                      label: 横いっぱい
+                    - value: half
+                      label: 半分
       - name: gallery
         label: 研究室ギャラリー
         description: images/gyouji/ のフォルダにアップロードする．縦横の比率がばらばらでも，段組みで自然に並ぶ
@@ -377,3 +389,13 @@ content:
             description: 目の見えない人の読み上げに使う（例：研究室で輪になって話す学生たち）
             type: string
             required: true
+          - name: size
+            label: 大きさ
+            type: select
+            default: normal
+            options:
+              values:
+                - value: normal
+                  label: ふつう
+                - value: wide
+                  label: 横いっぱい（列を区切って大きく出す）
