@@ -1,0 +1,61 @@
+# ラボニュース（content/news/*.md）が変わったら，確かめてから docs/data/news.json にまとめ直す
+# - push（Pages CMS で保存したときもこれ）：まとめ直して，変わっていればコミットし，GitHub Pages を更新する
+# - PR：確かめるだけ
+# 問題があると Actions タブ（と PR）に赤い×が付き，どのファイルの何が問題かが表示される（news.json は変わらない）
+name: ラボニュースの更新
+
+on:
+  push:
+    paths:
+      - "content/news/**"
+      - "scripts/build-news.mjs"
+  pull_request:
+    paths:
+      - "content/news/**"
+      - "scripts/build-news.mjs"
+
+permissions:
+  contents: write
+  pages: write
+
+# 続けて保存されたときに，コミットがぶつからないよう1つずつ実行する
+concurrency:
+  group: news-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+
+      - name: 確かめる（PR）
+        if: github.event_name == 'pull_request'
+        run: npm run check:news
+
+      - name: news.json を作り直してコミットする（push）
+        if: github.event_name == 'push'
+        run: |
+          npm run build:news
+          if git diff --quiet -- docs/data/news.json; then
+            echo "news.json に変更はありません"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/news.json
+          git commit -m "update:ラボニュースの一覧（docs/data/news.json）を作り直す"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "CHANGED=1" >> "$GITHUB_ENV"
+
+      # Actions からのコミットでは GitHub Pages が自動で作り直されないことがあるため，明示的に依頼する
+      - name: GitHub Pages を更新する（main のとき）
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.CHANGED == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" || echo "Pages の更新依頼に失敗しました（数分後に自動で反映されることもあります）"

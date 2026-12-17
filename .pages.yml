@@ -1,0 +1,92 @@
+# Pages CMS（https://app.pagescms.org/）の設定
+# 研究室メンバーが GitHub でログインし，ブラウザのフォームからニュースを追加・編集するためのもの
+#
+# しくみ：
+#   1. Pages CMS で保存すると，content/news/ にニュース1件が1ファイルとしてコミットされる
+#   2. GitHub Actions（.github/workflows/news.yml）が全件を docs/data/news.json にまとめ直してコミットする
+#   3. サイト（docs/js/main.js）が news.json を読んで，ニュース一覧とトップの最新ニュースを表示する
+
+# アップロードした画像の置き場所（input：リポジトリ内の場所，output：サイトからの場所）
+media:
+  input: docs/images/news
+  output: images/news
+
+content:
+  - name: news
+    label: ラボニュース
+    description: 右上のボタンで新しいニュースを追加します．行をクリックすると，その1件を編集できます．保存すると1〜2分でサイトに反映されます．
+    type: collection
+    path: content/news
+    format: yaml-frontmatter
+    # 新しく追加したときのファイル名（作成した日時．サイトの表示には関係しない）
+    filename: "{year}-{month}-{day}-{hour}{minute}{second}.md"
+    view:
+      primary: title_ja
+      fields: [date, category, title_ja]
+      sort: [date]
+      search: [title_ja, title_en]
+      default:
+        sort: date
+        order: desc
+    fields:
+      - name: date
+        label: 日付
+        description: カレンダーから選ぶ
+        type: date
+        required: true
+        options:
+          format: yyyy-MM-dd
+      - name: month_only
+        label: 日はわからない（年月だけ表示する）
+        description: チェックすると，サイトには 2026.09 のように年と月だけ表示される（日付の日は何日でもよい）
+        type: boolean
+        default: false
+      - name: category
+        label: カテゴリー
+        type: select
+        required: true
+        default: news
+        options:
+          values:
+            - value: news
+              label: お知らせ
+            - value: presentation
+              label: 発表
+            - value: paper
+              label: 論文
+            - value: award
+              label: 受賞
+            - value: event
+              label: イベント
+      - name: title_ja
+        label: タイトル（日本語）
+        description: 文中にリンクを入れるときは [リンクにする文字](https://…) と書く．「、」「。」は自動で「，」「．」に直る．見え方は https://pyonp4.github.io/shigei-lab/news-preview.html で確かめられる
+        type: text
+        required: true
+      - name: title_en
+        label: タイトル（英語）
+        description: 英語表示のときに出る．リンクの書き方は日本語と同じ
+        type: text
+        required: true
+      - name: detail
+        label: 詳細ページ（任意）
+        description: 本文を書くと詳細ページ（news-detail.html）が自動ででき，一覧のタイトルがそのページへのリンクになる．空のままなら詳細ページは作らない
+        type: object
+        fields:
+          - name: body_ja
+            label: 本文（日本語）
+            description: >-
+              ツールバーで見たまま編集するか，切り替えボタンでソース（Markdown）を直接書く（どちらも同じ中身）．
+              表は1列目が項目，2列目が内容になる（1行目も普通の行として表示）．
+              写真は1つの段落に1枚だけ置くと横幅いっぱいで表示される（写真の説明は必須）．
+              太字・斜体・下線・取り消し線・マーカー・リンク・箇条書き・引用はサイトにも出る．文字の色と大きさはサイトでは出ない．
+              「、」「。」は自動で「，」「．」に直る．サイトのデザインでの見え方は https://pyonp4.github.io/shigei-lab/news-preview.html でも確かめられる
+            type: rich-text
+            options:
+              format: markdown
+          - name: body_en
+            label: 本文（英語）
+            description: 書き方は日本語と同じ．空のままなら，英語表示でも日本語の本文が出る
+            type: rich-text
+            options:
+              format: markdown

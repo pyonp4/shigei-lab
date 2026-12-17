@@ -134,13 +134,13 @@
           <h2 class="section-title" data-en="News">ニュース</h2>
           <a class="view-more" href="news.html">View more</a>
         </div>
-        <!-- ニュース一覧（news.html）の上から7件（件数は data-latest）を、ページを開くたびに読み込んで表示する（js/main.js の setupLatestNews）
-             下の7件は読み込めなかったとき用の予備。ニュースを足すときは news.html だけ更新すればよい -->
-        <ul class="news-list" data-latest="7" data-src="news.html">
+        <!-- ニュースのデータ（data/news.json）から新しい順に7件（件数は data-latest）を，ページを開くたびに読み込んで表示する（js/main.js の setupLatestNews）
+             下の7件は読み込めなかったとき用の予備．ニュースを足すときは Pages CMS（data/news.json）だけ更新すればよい -->
+        <ul class="news-list" data-latest="7" data-src="data/news.json">
           <li class="news-item" data-category="news">
             <time class="news-date" datetime="2026-11-04">2026.11.04</time>
             <span class="news-cat" data-en="News">お知らせ</span>
-            <p class="news-title"><a href="news-lab-intro.html" data-en="We held a lab introduction for 3rd-year students of the Information and Biomedical Engineering Program">情報・生体工学PGのB3を対象に研究室紹介を行いました</a></p>
+            <p class="news-title"><a href="news-detail.html?id=2026-11-04-news" data-en="We held a lab introduction for 3rd-year students of the Information and Biomedical Engineering Program">情報・生体工学PGのB3を対象に研究室紹介を行いました</a></p>
           </li>
           <li class="news-item" data-category="presentation">
             <time class="news-date" datetime="2026-10-25">2026.10.25</time>
@@ -170,7 +170,7 @@
           <li class="news-item" data-category="news">
             <time class="news-date" datetime="2026-07-27">2026.07.27</time>
             <span class="news-cat" data-en="News">お知らせ</span>
-            <p class="news-title"><a href="news-ishin2026.html" data-en="A team of six students from our lab was selected for ISHIN 2026, a Mitou-style talent development program">本研究室の学生6名のチームが，未踏型人材育成プログラム「ISHIN 2026」に採択されました</a></p>
+            <p class="news-title"><a href="news-detail.html?id=2026-07-27-news" data-en="A team of six students from our lab was selected for ISHIN 2026, a Mitou-style talent development program">本研究室の学生6名のチームが，未踏型人材育成プログラム「ISHIN 2026」に採択されました</a></p>
           </li>
         </ul>
       </div>

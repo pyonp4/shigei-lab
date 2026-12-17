@@ -1,0 +1,341 @@
+{
+  "items": [
+    {
+      "id": "2026-11-04-news",
+      "date": "2026-11-04",
+      "category": "news",
+      "title_ja": "情報・生体工学PGのB3を対象に研究室紹介を行いました",
+      "title_en": "We held a lab introduction for 3rd-year students of the Information and Biomedical Engineering Program",
+      "detail": {
+        "body_ja": "<p>2026年11月4日，情報・生体工学プログラムの3年生（B3）を対象に，重井研究室の研究室紹介を行いました．</p>\n<p>研究室に興味を持った方には，ゼミ室でさらに詳しく研究室を紹介します．あわせて研究室の見学もでき，研究室の学生と直接話すこともできます．</p>\n<p>希望する方は，<strong>都合のよい日時を複数</strong>挙げて，メールでご連絡ください．</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">対象</th><td>情報・生体工学プログラムの3年生（B3）</td></tr><tr><th scope=\"row\">内容</th><td>ゼミ室での研究室紹介，研究室見学，研究室の学生との懇談</td></tr><tr><th scope=\"row\">申し込み方法</th><td>希望する日時を複数挙げて，メールで連絡</td></tr><tr><th scope=\"row\">メール</th><td><a href=\"mailto:shigei@ibe.kagoshima-u.ac.jp\">shigei@ibe.kagoshima-u.ac.jp</a></td></tr></tbody></table>",
+        "body_en": "<p>On November 4, 2026, we gave an introduction to Shigei Lab for 3rd-year undergraduates (B3) of the Information and Biomedical Engineering Program.</p>\n<p>If you are interested in our lab, we can give you a more detailed introduction in our seminar room. You can also tour the lab at the same time and talk with our current students.</p>\n<p>If you would like to come, please email us with <strong>several dates and times that suit you</strong>.</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">Eligible</th><td>3rd-year students (B3) of the Information and Biomedical Engineering Program</td></tr><tr><th scope=\"row\">What you can do</th><td>A more detailed lab introduction in the seminar room, a lab tour, and a chance to talk with current students</td></tr><tr><th scope=\"row\">How to apply</th><td>Email us with several dates and times that suit you</td></tr><tr><th scope=\"row\">Email</th><td><a href=\"mailto:shigei@ibe.kagoshima-u.ac.jp\">shigei@ibe.kagoshima-u.ac.jp</a></td></tr></tbody></table>"
+      }
+    },
+    {
+      "id": "2026-10-25-presentation",
+      "date": "2026-10-25",
+      "category": "presentation",
+      "title_ja": "D2李君，研究生 索君が，阿蘇で開催された日本知能情報ファジィ学会九州支部ワークショップにおいて，ポスター発表を行いました",
+      "title_en": "A D2 student and a research student gave poster presentations at the Kyushu Chapter Workshop of the Japan Society for Fuzzy Theory and Intelligent Informatics, held in Aso."
+    },
+    {
+      "id": "2026-09-award",
+      "date": "2026-09",
+      "category": "award",
+      "title_ja": "M2江藤さん，M2山下君が，ファジィシステムシンポジウム2026において，[FSS優秀発表賞を受賞](https://grad.eng.kagoshima-u.ac.jp/info/20261023topic/)しました",
+      "title_en": "Two M2 students [received the FSS Excellent Presentation Award](https://grad.eng.kagoshima-u.ac.jp/info/20261023topic/) at the Fuzzy System Symposium 2026 (FSS2026)."
+    },
+    {
+      "id": "2026-09-18-presentation",
+      "date": "2026-09-18",
+      "category": "presentation",
+      "title_ja": "M2川崎さんが，大分大学で開催された電気・情報関係学会九州支部連合大会において発表しました",
+      "title_en": "An M2 student presented at the Joint Conference of Electrical, Electronics and Information Engineers in Kyushu, held at Oita University."
+    },
+    {
+      "id": "2026-09-16-award",
+      "date": "2026-09-16",
+      "category": "award",
+      "title_ja": "M2江藤さん，M1山田君が，大分大学で開催された電子情報通信学会九州支部学生会学生ブランチ交流会において鹿児島大学学生ブランチの活動についてポスター発表を行い，[2026 Student Branch Award を受賞](https://grad.eng.kagoshima-u.ac.jp/info/20261023topic-2/)しました",
+      "title_en": "An M2 student and an M1 student gave a poster presentation on the activities of the Kagoshima University Student Branch at the IEICE Kyushu Section student branch exchange meeting, held at Oita University, and [received the 2026 Student Branch Award](https://grad.eng.kagoshima-u.ac.jp/info/20261023topic-2/)."
+    },
+    {
+      "id": "2026-09-04-presentation",
+      "date": "2026-09-04",
+      "category": "presentation",
+      "title_ja": "D2李君，M2江藤さん，M2山下君，M1石丸君，M1山田君が，関西大学で開催されたファジィシステムシンポジウム2026で発表しました",
+      "title_en": "Five students (D2, M2 and M1) presented at the Fuzzy System Symposium 2026 (FSS2026), held at Kansai University."
+    },
+    {
+      "id": "2026-07-27-news",
+      "date": "2026-07-27",
+      "category": "news",
+      "title_ja": "本研究室の学生6名のチームが，未踏型人材育成プログラム「ISHIN 2026」に採択されました",
+      "title_en": "A team of six students from our lab was selected for ISHIN 2026, a Mitou-style talent development program",
+      "detail": {
+        "body_ja": "<p>本研究室の学生6名によるチームが，未踏型人材育成プログラム「ISHIN 2026」（鹿児島版AKATSUKIプロジェクト）の課題自己定義コースに採択されました．8月1日のキックオフから約5か月間，メンターの支援を受けながら開発に取り組みます．</p>\n<p>ISHIN は，鹿児島県内の若手人材を対象に，自ら課題を定義し，IT・テクノロジーを活用して解決に挑む人材育成プログラムです．2026年度は，審査を経て9組が採択されました．</p>\n<p>採択されたプロジェクト「のんだどん」は，鹿児島の焼酎文化をITの側面から盛り上げることを目指す，焼酎のコレクションアプリです．味わった焼酎のボトルを撮影するだけで，AI が銘柄を判別し，自分だけのデジタルの棚にコレクションとして記録できます．</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">プログラム</th><td>未踏型人材育成プログラム「ISHIN 2026」（鹿児島版AKATSUKIプロジェクト）課題自己定義コース</td></tr><tr><th scope=\"row\">プロジェクト名</th><td>のんだどん</td></tr><tr><th scope=\"row\">メンバー</th><td>M2 江藤 遥香，山下 旺亮<br>M1 石丸 隆稀，尾曲 軍将，川越 悠世，山田 智輝</td></tr><tr><th scope=\"row\">関連リンク</th><td><a href=\"https://mitou-ishin.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">ISHIN 2026 公式サイト<span class=\"visually-hidden\">（新しいタブで開きます）</span></a><br><a href=\"https://main.d1z06gvf79o0ov.amplifyapp.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">のんだどん 公式サイト<span class=\"visually-hidden\">（新しいタブで開きます）</span></a></td></tr></tbody></table>\n<figure><img src=\"images/news/ishin2026_team.jpg\" alt=\"コンクリートの壁の前で腕を組んで並ぶ，のんだどんチームの学生6名\" loading=\"lazy\" width=\"1706\" height=\"960\"></figure>",
+        "body_en": "<p>A team of six students from our lab was selected for the Self-Defined Problem Course of ISHIN 2026 (the Kagoshima edition of the AKATSUKI Project), a Mitou-style talent development program. Starting with the kickoff on August 1, the team will work on development for about five months with support from mentors.</p>\n<p>ISHIN is a talent development program for young people in Kagoshima Prefecture, who define problems themselves and take on the challenge of solving them with IT and technology. In 2026, nine teams were selected after screening.</p>\n<p>The selected project, “Nondadon”, is a shochu collection app that aims to liven up Kagoshima’s shochu culture through IT. Just take a photo of the bottle of a shochu you have tasted, and AI identifies the brand and records it as part of your own digital shelf.</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">Program</th><td>ISHIN 2026, a Mitou-style talent development program (Kagoshima edition of the AKATSUKI Project), Self-Defined Problem Course</td></tr><tr><th scope=\"row\">Project</th><td>Nondadon</td></tr><tr><th scope=\"row\">Members</th><td>M2: 江藤 遥香, 山下 旺亮<br>M1: 石丸 隆稀, 尾曲 軍将, 川越 悠世, 山田 智輝</td></tr><tr><th scope=\"row\">Links</th><td><a href=\"https://mitou-ishin.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">ISHIN 2026 official site<span class=\"visually-hidden\">(opens in a new tab)</span></a><br><a href=\"https://main.d1z06gvf79o0ov.amplifyapp.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">Nondadon official site<span class=\"visually-hidden\">(opens in a new tab)</span></a></td></tr></tbody></table>\n<figure><img src=\"images/news/ishin2026_team.jpg\" alt=\"Six students of the Nondadon team standing with their arms crossed in front of a concrete wall\" loading=\"lazy\" width=\"1706\" height=\"960\"></figure>"
+      }
+    },
+    {
+      "id": "2024-09-27-presentation",
+      "date": "2024-09-27",
+      "category": "presentation",
+      "title_ja": "M2三輪君，M2元松君，M2濱島君が，鹿児島大で開催された電気・情報関連学会九州支部連合大会で発表しました",
+      "title_en": "Three M2 students presented at the Joint Conference of Electrical, Electronics and Information Engineers in Kyushu, held at Kagoshima University."
+    },
+    {
+      "id": "2024-09-25-presentation",
+      "date": "2024-09-25",
+      "category": "presentation",
+      "title_ja": "M2呉君，M2堀田君，M2 Li君，M1 Liangさん，M1川畑君，M1野崎君，M1永山君が，鹿児島大で開催された電子情報通信学会学生会講演会で発表しました．また，M2 三輪君が学生ブランチ交流会で鹿児島大学ブランチの活動報告を行いました",
+      "title_en": "Seven M2 and M1 students presented at the IEICE Kyushu Section Student Conference, held at Kagoshima University. An M2 student also reported on the activities of the Kagoshima University Student Branch at the student branch exchange meeting."
+    },
+    {
+      "id": "2024-09-12-presentation",
+      "date": "2024-09-12",
+      "category": "presentation",
+      "title_ja": "M2長谷君が，ハイブリッドで開催されたICICIC2024において，オンラインで”CNN AND GAN BASED WEATHERING STEEL APPEARANCE EVALUATION IMPROVED BY IMAGE SIZE AND LOSS FUNCTION”を発表しました",
+      "title_en": "An M2 student presented “CNN AND GAN BASED WEATHERING STEEL APPEARANCE EVALUATION IMPROVED BY IMAGE SIZE AND LOSS FUNCTION” online at ICICIC2024, held in a hybrid format."
+    },
+    {
+      "id": "2024-09-03-presentation",
+      "date": "2024-09-03",
+      "category": "presentation",
+      "title_ja": "M1日高君が，名古屋市で開催された[FSS2024](https://soft-cr.org/fss/2024/)において，オンサイトで「腹腔鏡下手術映像におけるアクションセグメンテーションの分類モデルの最適化とアンサンブル手法の検討」を発表しました",
+      "title_en": "An M1 student presented on site at [FSS2024](https://soft-cr.org/fss/2024/) in Nagoya, on optimizing classification models and ensemble methods for action segmentation in laparoscopic surgery videos."
+    },
+    {
+      "id": "2024-07-21-award",
+      "date": "2024-07-21",
+      "category": "award",
+      "title_ja": "M2長谷君が，鹿児島大学で開催された[ICCCM2024](https://www.icccm.org/2024.html)において，オンサイトで発表し，Best presenterを受賞しました",
+      "title_en": "An M2 student presented on site at [ICCCM2024](https://www.icccm.org/2024.html), held at Kagoshima University, and received the Best Presenter award."
+    },
+    {
+      "id": "2024-06-17-paper-1",
+      "date": "2024-06-17",
+      "category": "paper",
+      "title_ja": "M2三輪君の論文[“ESTIMATION OF SEDIMENT DISASTER ALERT AREAS FROM MAP IMAGES USING MASK R-CNN”](http://www.icicelb.org/ellb/contents/2024/6/elb-15-06-04.pdf)が，ICIC Express Letters, Part B: Applications に掲載されました",
+      "title_en": "A paper by an M2 student, [“ESTIMATION OF SEDIMENT DISASTER ALERT AREAS FROM MAP IMAGES USING MASK R-CNN”](http://www.icicelb.org/ellb/contents/2024/6/elb-15-06-04.pdf), was published in ICIC Express Letters, Part B: Applications."
+    },
+    {
+      "id": "2024-06-17-paper-2",
+      "date": "2024-06-17",
+      "category": "paper",
+      "title_ja": "昨年度M2山口君の論文[“DEVELOPMENT OF ASSISTANCE SYSTEM TO DIAGNOSE CHANGES IN KIDNEY FUNCTION USING MACHINE LEARNING”](http://www.icicel.org/ell/contents/2024/6/el-18-06-09.pdf)が，ICIC Express Letters, Part B: Applications に掲載されました",
+      "title_en": "A paper by last year’s M2 student, [“DEVELOPMENT OF ASSISTANCE SYSTEM TO DIAGNOSE CHANGES IN KIDNEY FUNCTION USING MACHINE LEARNING”](http://www.icicel.org/ell/contents/2024/6/el-18-06-09.pdf), was published in ICIC Express Letters, Part B: Applications."
+    },
+    {
+      "id": "2024-03-25-news",
+      "date": "2024-03-25",
+      "category": "news",
+      "title_ja": "M2とB4のメンバーが修了・卒業しました",
+      "title_en": "Our M2 and B4 members completed their degrees and graduated."
+    },
+    {
+      "id": "2024-01-20-event",
+      "date": "2024-01-20",
+      "category": "event",
+      "title_ja": "OBの有村君と千々和君を講師に迎えて，IEICE九州支部学生会 鹿児島大学学生ブランチ主催の講演会を開催しました",
+      "title_en": "The IEICE Kyushu Section Kagoshima University Student Branch held a lecture with two alumni as guest speakers."
+    },
+    {
+      "id": "2024-01-18-award",
+      "date": "2024-01-18",
+      "category": "award",
+      "title_ja": "M1長谷君が， [電子情報通信学会九州支部 学生会講演会](https://www.ieice.org/kyushu/koen-hp/) の論文において，電子情報通信学会九州支部2023年度学生会講演賞を受賞しました",
+      "title_en": "An M1 student received the FY2023 IEICE Kyushu Section Student Presentation Award for a presentation at the [IEICE Kyushu Section Student Conference](https://www.ieice.org/kyushu/koen-hp/)."
+    },
+    {
+      "id": "2023-12-29-paper-1",
+      "date": "2023-12-29",
+      "category": "paper",
+      "title_ja": "M1三輪君の論文”ESTIMATION OF SEDIMENT DISASTER ALERT AREAS FROM MAP IMAGES USING MASK R-CNN”が，ICIC Express Letters, Part B: Applications にアクセプトされました",
+      "title_en": "A paper by an M1 student, “ESTIMATION OF SEDIMENT DISASTER ALERT AREAS FROM MAP IMAGES USING MASK R-CNN”, was accepted for ICIC Express Letters, Part B: Applications."
+    },
+    {
+      "id": "2023-12-29-paper-2",
+      "date": "2023-12-29",
+      "category": "paper",
+      "title_ja": "M2山口君の論文”DEVELOPMENT OF ASSISTANCE SYSTEM TO DIAGNOSE CHANGES IN KIDNEY FUNCTION USING MACHINE LEARNING”が，ICIC Express Letters, Part B: Applications にアクセプトされました",
+      "title_en": "A paper by an M2 student, “DEVELOPMENT OF ASSISTANCE SYSTEM TO DIAGNOSE CHANGES IN KIDNEY FUNCTION USING MACHINE LEARNING”, was accepted for ICIC Express Letters, Part B: Applications."
+    },
+    {
+      "id": "2023-12-09-presentation",
+      "date": "2023-12-09",
+      "category": "presentation",
+      "title_ja": "B4日高君が，熊本で開催された [日本知能情報ファジィ学会九州支部 学術講演会](https://soft-kyushu.org/2023/conf/index.html) においてオンサイトで発表しました",
+      "title_en": "A B4 student presented on site at the [Kyushu Chapter Conference of the Japan Society for Fuzzy Theory and Intelligent Informatics](https://soft-kyushu.org/2023/conf/index.html), held in Kumamoto."
+    },
+    {
+      "id": "2023-09-08-presentation",
+      "date": "2023-09-08",
+      "category": "presentation",
+      "title_ja": "M2阿多石君，M2嶋崎君が，熊本で開催された [電気・情報関係学会九州支部連合大会](https://www.jceee-kyushu.jp/) においてオンサイトで発表しました",
+      "title_en": "Two M2 students presented on site at the [Joint Conference of Electrical, Electronics and Information Engineers in Kyushu](https://www.jceee-kyushu.jp/), held in Kumamoto."
+    },
+    {
+      "id": "2023-09-06-presentation",
+      "date": "2023-09-06",
+      "category": "presentation",
+      "title_ja": "M1長谷君，M1濱島君が，熊本で開催された [電子情報通信学会九州支部 学生会講演会](https://www.ieice.org/kyushu/koen-hp/) においてオンサイトで発表しました．また，M2 嶋崎君が学生ブランチ交流会で鹿児島大学ブランチの活動報告を行いました",
+      "title_en": "Two M1 students presented on site at the [IEICE Kyushu Section Student Conference](https://www.ieice.org/kyushu/koen-hp/), held in Kumamoto. An M2 student also reported on the activities of the Kagoshima University Student Branch at the student branch exchange meeting."
+    },
+    {
+      "id": "2023-08-29-presentation",
+      "date": "2023-08-29",
+      "category": "presentation",
+      "title_ja": "M2山口君とM1三輪君が，熊本で開催された [17th International Conference on Innovative Computing, Information and Control (ICICIC2023)](http://www.icicconference.org/icicic2023/) においてオンラインで発表しました",
+      "title_en": "An M2 student and an M1 student presented online at the [17th International Conference on Innovative Computing, Information and Control (ICICIC2023)](http://www.icicconference.org/icicic2023/), held in Kumamoto."
+    },
+    {
+      "id": "2023-07-26-paper",
+      "date": "2023-07-26",
+      "category": "paper",
+      "title_ja": "M1元松君の論文[“A Data-Driven Inductor Modeling Technique Using Parametric Circuit Simulation and Deep Learning”](https://doi.org/10.1109/TMAG.2023.3299110)が，IEEE Transactions on Magnetics にアクセプトされました",
+      "title_en": "A paper by an M1 student, [“A Data-Driven Inductor Modeling Technique Using Parametric Circuit Simulation and Deep Learning”](https://doi.org/10.1109/TMAG.2023.3299110), was accepted for IEEE Transactions on Magnetics."
+    },
+    {
+      "id": "2023-05-16-presentation",
+      "date": "2023-05-16",
+      "category": "presentation",
+      "title_ja": "M1元松君が[IEEE INTERMAG 2023](https://intermag.org/)（2023年5月15日~19日に仙台で開催）において，”A Data-Driven Inductor Modeling Technique Using Parametric Circuit Simulation and Deep Learning”を，オンサイトでポスター発表しました",
+      "title_en": "An M1 student gave an on-site poster presentation, “A Data-Driven Inductor Modeling Technique Using Parametric Circuit Simulation and Deep Learning”, at [IEEE INTERMAG 2023](https://intermag.org/) (held in Sendai, May 15–19, 2023)."
+    },
+    {
+      "id": "2023-03-23-news",
+      "date": "2023-03-23",
+      "category": "news",
+      "title_ja": "M2のメンバーが修了しました",
+      "title_en": "Our M2 members completed their master’s degrees."
+    },
+    {
+      "id": "2023-02-20-news",
+      "date": "2023-02-20",
+      "category": "news",
+      "title_ja": "研究生Alexandreさんが帰国の途につきました",
+      "title_en": "Research student Alexandre has returned home."
+    },
+    {
+      "id": "2023-02-18-paper",
+      "date": "2023-02-18",
+      "category": "paper",
+      "title_ja": "B4元松君のDigest”A Data-Driven Inductor Modeling Technique Using Parametric Circuit Simulation and Deep Learning”が[IEEE INTERMAG 2023](https://intermag.org/)（2023年5月15日~19日に仙台で開催）にアクセプトされました",
+      "title_en": "A digest by a B4 student, “A Data-Driven Inductor Modeling Technique Using Parametric Circuit Simulation and Deep Learning”, was accepted for [IEEE INTERMAG 2023](https://intermag.org/) (held in Sendai, May 15–19, 2023)."
+    },
+    {
+      "id": "2023-02-16-news",
+      "date": "2023-02-16",
+      "category": "news",
+      "title_ja": "研究生Alexandreさんが鹿児島県庁にて，県費留学生修了式・報告会で成果を発表し修了証書を授与されました",
+      "title_en": "Research student Alexandre presented research results at the completion ceremony for Kagoshima Prefecture-sponsored international students, held at the Kagoshima Prefectural Government, and received a certificate of completion."
+    },
+    {
+      "id": "2023-02-15-paper",
+      "date": "2023-02-15",
+      "category": "paper",
+      "title_ja": "M1山口君の論文[“機械学習を用いた時系列データにおける腎機能のトレンド判定”](https://www.jstage.jst.go.jp/article/jsoft/35/1/35_511/_article/-char/ja)が知能と情報に掲載されました",
+      "title_en": "A paper by an M1 student on [detecting kidney function trends in time-series data using machine learning](https://www.jstage.jst.go.jp/article/jsoft/35/1/35_511/_article/-char/ja) was published in the Journal of Japan Society for Fuzzy Theory and Intelligent Informatics."
+    },
+    {
+      "id": "2023-01-26-presentation",
+      "date": "2023-01-26",
+      "category": "presentation",
+      "title_ja": "M2肥後君が，別府市で開催された[International Symposium on Artificial Life and Robotics (AROB)](https://isarob.org/symposium/) においてオンサイトで”Computation Time Reduction and Accuracy Improvement of Secure Multiparty Computation for Back Propagation by Introducing Communication Timeout”を発表しました",
+      "title_en": "An M2 student presented “Computation Time Reduction and Accuracy Improvement of Secure Multiparty Computation for Back Propagation by Introducing Communication Timeout” on site at the [International Symposium on Artificial Life and Robotics (AROB)](https://isarob.org/symposium/), held in Beppu."
+    },
+    {
+      "id": "2023-01-21-event",
+      "date": "2023-01-21",
+      "category": "event",
+      "title_ja": "OBの山口君と小倉君を講師に迎えて，IEICE九州支部学生会 鹿児島大学学生ブランチ主催の講演会をハイブリッド開催しました",
+      "title_en": "The IEICE Kyushu Section Kagoshima University Student Branch held a hybrid lecture with two alumni as guest speakers."
+    },
+    {
+      "id": "2022-12-paper-1",
+      "date": "2022-12",
+      "category": "paper",
+      "title_ja": "M2千々和君の論文[“Accuracy Improvement of Thermography Image Recognition for Contactless Input Device”](http://www.icicelb.org/ellb/contents/2022/12/elb-13-12-06.pdf)がICIC Express Letters, Part B: Applicationsに掲載されました",
+      "title_en": "A paper by an M2 student, [“Accuracy Improvement of Thermography Image Recognition for Contactless Input Device”](http://www.icicelb.org/ellb/contents/2022/12/elb-13-12-06.pdf), was published in ICIC Express Letters, Part B: Applications."
+    },
+    {
+      "id": "2022-12-paper-2",
+      "date": "2022-12",
+      "category": "paper",
+      "title_ja": "M1嶋崎君の論文[“Improvement of Self-Driving Model Car for Indoor Patrol Task”](http://www.ijicic.org/ijicic-180611.pdf)が，International Journal of Innovative Computing, Information and Control (IJICIC)に掲載されました",
+      "title_en": "A paper by an M1 student, [“Improvement of Self-Driving Model Car for Indoor Patrol Task”](http://www.ijicic.org/ijicic-180611.pdf), was published in the International Journal of Innovative Computing, Information and Control (IJICIC)."
+    },
+    {
+      "id": "2022-12-24-presentation",
+      "date": "2022-12-24",
+      "category": "presentation",
+      "title_ja": "M2山中君が，日本知能情報ファジィ学会九州支部学術講演会においてオンラインで発表を行いました",
+      "title_en": "An M2 student presented online at the Kyushu Chapter Conference of the Japan Society for Fuzzy Theory and Intelligent Informatics."
+    },
+    {
+      "id": "2022-12-08-news",
+      "date": "2022-12-08",
+      "category": "news",
+      "title_ja": "情報・生体工学プログラムの3年生が配属されました",
+      "title_en": "Third-year students from the Information Science and Biomedical Engineering Program joined the lab."
+    },
+    {
+      "id": "2022-10-news",
+      "date": "2022-10",
+      "category": "news",
+      "title_ja": "研究生 李仕嘉さんが配属されました",
+      "title_en": "Research student Li Shijia joined the lab."
+    },
+    {
+      "id": "2022-09-22-presentation",
+      "date": "2022-09-22",
+      "category": "presentation",
+      "title_ja": "M1阿多石君とM1平田君が，電子情報通信学会学生会講演会においてオンラインで発表を行いました",
+      "title_en": "Two M1 students presented online at the IEICE Kyushu Section Student Conference."
+    },
+    {
+      "id": "2022-09-16-presentation-1",
+      "date": "2022-09-16",
+      "category": "presentation",
+      "title_ja": "M2千々和君とM2森山君が，電気・情報関係学会九州支部連合大会においてオンラインで発表を行いました",
+      "title_en": "Two M2 students presented online at the Joint Conference of Electrical, Electronics and Information Engineers in Kyushu (September 16–17)."
+    },
+    {
+      "id": "2022-09-16-presentation-2",
+      "date": "2022-09-16",
+      "category": "presentation",
+      "title_ja": "M1山口君が，FSS2022においてオンラインで”機械学習を用いた時系列データからの腎機能レベルの分類”を発表しました",
+      "title_en": "An M1 student presented online at FSS2022, on classifying kidney function levels from time-series data using machine learning."
+    },
+    {
+      "id": "2022-09-16-presentation-3",
+      "date": "2022-09-16",
+      "category": "presentation",
+      "title_ja": "M1嶋崎君が，国際会議ICICIC2022においてオンラインで発表を行いました",
+      "title_en": "An M1 student presented online at the international conference ICICIC2022."
+    },
+    {
+      "id": "2022-05-news",
+      "date": "2022-05",
+      "category": "news",
+      "title_ja": "研究生Alexandre Suehiroさんが研究室に配属されました",
+      "title_en": "Research student Alexandre Suehiro joined the lab."
+    },
+    {
+      "id": "2022-04-03-news",
+      "date": "2022-04-03",
+      "category": "news",
+      "title_ja": "新しいホームページを公開しました",
+      "title_en": "We launched our new website."
+    },
+    {
+      "id": "2022-03-award",
+      "date": "2022-03",
+      "category": "award",
+      "title_ja": "M2西君が，火の国情報シンポジウム2022の講演「Pix2pixを用いた急傾斜地崩壊危険箇所の推定」について，情報処理学会九州支部の2021年度の「奨励賞」を受賞しました",
+      "title_en": "An M2 student received the FY2021 Encouragement Award from the IPSJ Kyushu Branch for a presentation at the Hinokuni Information Symposium 2022 on estimating steep-slope failure hazard areas using Pix2pix."
+    },
+    {
+      "id": "2022-03-26-presentation",
+      "date": "2022-03-26",
+      "category": "presentation",
+      "title_ja": "M1千々和君が，国際シンポジウムISIKM2022においてオンラインで発表を行いました",
+      "title_en": "An M1 student presented online at the international symposium ISIKM2022."
+    },
+    {
+      "id": "2022-03-08-news",
+      "date": "2022-03-08",
+      "category": "news",
+      "title_ja": "新B4が研究室に配属されました",
+      "title_en": "New B4 students joined the lab."
+    },
+    {
+      "id": "2022-03-01-presentation",
+      "date": "2022-03-01",
+      "category": "presentation",
+      "title_ja": "M2西君が，情報処理学会火の国情報シンポジウム2022においてオンラインで発表を行いました",
+      "title_en": "An M2 student presented online at the IPSJ Hinokuni Information Symposium 2022."
+    }
+  ]
+}

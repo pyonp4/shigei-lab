@@ -1,13 +1,104 @@
 document.addEventListener("DOMContentLoaded", () => {
-  setupPagination(); // ページ番号にも data-en を付けるので、言語切り替えより先に作る
   setupLanguage();
+  setupNewsList(); // ニュース一覧：JSON を読み込んで作ってから、ページ送りを付ける
   setupLatestNews();
+  setupNewsDetail();
   setupFontSize();
   setupMenu();
   setupDialogs();
 });
 
 const isEnglish = () => document.documentElement.lang === "en";
+const currentLang = () => (isEnglish() ? "en" : "ja");
+
+// ===== ニュースのデータ（docs/data/news.json） =====
+// ニュースは Pages CMS（https://app.pagescms.org/）の「ラボニュース」から追加・編集する（設定はリポジトリ直下の .pages.yml）
+// 1件が1ファイル（content/news/*.md）で保存され，GitHub Actions が news.json にまとめ直す（news.json は直接書き換えない）
+// 1件の形：{ "date": "2026-11-04"（日が不明なら "2026-09"）, "category": "news", "title_ja": "…", "title_en": "…", "link": "詳細ページ（任意）" }
+// タイトルの中のリンクは [リンクの文字](https://…) と書く
+const NEWS_CATEGORIES = {
+  news: { ja: "お知らせ", en: "News" },
+  presentation: { ja: "発表", en: "Presentation" },
+  paper: { ja: "論文", en: "Paper" },
+  award: { ja: "受賞", en: "Award" },
+  event: { ja: "イベント", en: "Event" },
+};
+
+const escapeHtml = (text) =>
+  String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// リンク先に使えるのは http(s):// と、サイト内のファイル名（news-detail.html?id=… など）だけ
+const isSafeUrl = (url) => /^https?:\/\//i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url);
+
+// [文字](URL) をリンクにする。http から始まる URL は新しいタブで開く外部リンクにする
+const formatNewsTitle = (text) =>
+  escapeHtml(text).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (all, label, url) => {
+    if (!isSafeUrl(url)) return label;
+    return /^https?:\/\//i.test(url)
+      ? `<a class="ext-link" href="${url}" target="_blank" rel="noopener">${label}</a>`
+      : `<a href="${url}">${label}</a>`;
+  });
+
+// タイトル全体をリンクにするときや見出しに使うときは，文中のリンク [文字](URL) を文字だけにする
+const plainTitle = (text) => String(text).replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1");
+
+// サイトの文章のルールに合わせ、日本語の「、」「。」を「，」「．」にそろえる
+const toSitePunctuation = (text) => String(text).replace(/、/g, "，").replace(/。/g, "．");
+
+// 日付の新しい順。日が不明（2026-09）は、その月の最後として並べる
+const newsSortKey = (item) => (item.date.length === 7 ? `${item.date}-99` : item.date);
+
+function loadNews(src) {
+  return fetch(src)
+    .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+    .then((data) =>
+      (data.items || [])
+        .filter((item) => item && item.date && item.title_ja)
+        .map((item, index) => ({ item, index }))
+        .sort((a, b) => newsSortKey(b.item).localeCompare(newsSortKey(a.item)) || a.index - b.index)
+        .map(({ item }) => item)
+    );
+}
+
+function newsItemElement(item) {
+  const cat = NEWS_CATEGORIES[item.category] || NEWS_CATEGORIES.news;
+  const ja = formatNewsTitle(toSitePunctuation(item.title_ja));
+  const en = formatNewsTitle(item.title_en || item.title_ja);
+  // 詳細ページがあるニュースは，タイトル全体を詳細ページ（news-detail.html?id=…）へのリンクにする
+  const link = item.detail ? `news-detail.html?id=${encodeURIComponent(item.id)}` : item.link;
+  const title = link && isSafeUrl(link)
+    ? `<p class="news-title"><a href="${escapeHtml(link)}" data-en="${escapeHtml(escapeHtml(plainTitle(item.title_en || item.title_ja)))}">${escapeHtml(plainTitle(toSitePunctuation(item.title_ja)))}</a></p>`
+    : `<p class="news-title" data-en="${escapeHtml(en)}">${ja}</p>`;
+
+  const li = document.createElement("li");
+  li.className = "news-item";
+  li.dataset.category = item.category in NEWS_CATEGORIES ? item.category : "news";
+  li.innerHTML =
+    `<time class="news-date" datetime="${escapeHtml(item.date)}">${escapeHtml(item.date.replace(/-/g, "."))}</time>` +
+    `<span class="news-cat" data-en="${cat.en}">${cat.ja}</span>` +
+    title;
+  return li;
+}
+
+// ニュース一覧：<ul class="news-list" data-per-page="10" data-src="data/news.json"> に全件を作る
+function setupNewsList() {
+  const list = document.querySelector(".news-list[data-per-page][data-src]");
+  if (!list) return;
+  loadNews(list.dataset.src)
+    .then((items) => {
+      list.replaceChildren(...items.map(newsItemElement));
+      setupPagination(); // ページ番号にも data-en を付けるので、言語を当て直す前に作る
+      applyLanguage(currentLang());
+    })
+    .catch(() => {
+      const li = document.createElement("li");
+      li.className = "news-item";
+      li.textContent = "ニュースを読み込めませんでした．時間をおいて開き直してください．";
+      li.dataset.en = "Could not load the news. Please try again later.";
+      list.replaceChildren(li);
+      applyLanguage(currentLang());
+    });
+}
 
 // JA / EN 切り替え
 // 英語にしたい要素には data-en="英語の文" を付ける（日本語はHTMLにそのまま書く）
@@ -24,6 +115,11 @@ function setupLanguage() {
     document.querySelectorAll("[data-en]").forEach((el) => {
       if (el.dataset.ja === undefined) el.dataset.ja = el.innerHTML;
       el.innerHTML = lang === "en" ? el.dataset.en : el.dataset.ja;
+    });
+    // 画像の説明（alt）は data-alt-en に英語を書く
+    document.querySelectorAll("img[data-alt-en]").forEach((img) => {
+      if (img.dataset.altJa === undefined) img.dataset.altJa = img.alt;
+      img.alt = lang === "en" ? img.dataset.altEn : img.dataset.altJa;
     });
     document.documentElement.lang = lang;
     buttons.forEach((button) => {
@@ -54,20 +150,68 @@ function setupLanguage() {
   });
 }
 
-// トップのニュース：<ul class="news-list" data-latest="7" data-src="news.html"> に、
-// ニュース一覧の上から data-latest の件数を読み込んで入れ替える（読み込めないときは HTML に書いた予備のまま）
+// ニュースの詳細ページ：news-detail.html?id=2026-11-04-news の id のニュースを data/news.json から探して表示する
+// 本文の HTML は，scripts/build-news.mjs が Markdown から作り，使ってよいタグだけに整えてから news.json に入れている
+function setupNewsDetail() {
+  const article = document.querySelector("[data-news-detail]");
+  if (!article) return;
+  const id = new URLSearchParams(location.search).get("id") || "";
+  const $ = (name) => document.querySelector(`[data-news="${name}"]`);
+
+  const showNotFound = () => {
+    $("title").textContent = "ニュースが見つかりません";
+    $("title").dataset.en = "News not found";
+    $("crumb").textContent = "ニュースが見つかりません";
+    $("crumb").dataset.en = "News not found";
+    $("meta").hidden = true;
+    [$("title"), $("crumb")].forEach((el) => delete el.dataset.ja);
+    article.innerHTML = `<p data-en="This news item may have been deleted, or the link may be wrong.">このニュースは削除されたか，リンクが間違っている可能性があります．</p>`;
+    applyLanguage(currentLang());
+  };
+
+  loadNews(article.dataset.newsDetail)
+    .then((items) => {
+      const item = items.find((x) => x.id === id && x.detail);
+      if (!item) return showNotFound();
+      const d = item.detail;
+      const cat = NEWS_CATEGORIES[item.category] || NEWS_CATEGORIES.news;
+      const ja = plainTitle(toSitePunctuation(item.title_ja));
+      const en = plainTitle(item.title_en || item.title_ja);
+
+      $("title").textContent = ja;
+      $("title").dataset.en = escapeHtml(en);
+      $("crumb").textContent = ja;
+      $("crumb").dataset.en = escapeHtml(en);
+      $("date").setAttribute("datetime", item.date);
+      $("date").textContent = item.date.replace(/-/g, ".");
+      $("cat").textContent = cat.ja;
+      $("cat").dataset.en = cat.en;
+
+      const docTitle = document.querySelector("title");
+      docTitle.textContent = `${ja} | ニュース | 重井研究室`;
+      docTitle.dataset.en = escapeHtml(`${en} | News | Shigei Lab`);
+      // 言語切り替えが覚えている日本語（「読み込み中…」など）を捨て，入れ直した日本語を覚え直させる
+      [$("title"), $("crumb"), $("cat"), docTitle].forEach((el) => delete el.dataset.ja);
+
+      // 本文（文章・情報の表・写真）は build-news.mjs で HTML にしてある．英語は data-en に入れて言語切り替えで入れ替える
+      const html = `<div class="news-body" data-en="${escapeHtml(d.body_en || d.body_ja)}">${d.body_ja}</div>`;
+      article.innerHTML = html;
+      applyLanguage(currentLang());
+    })
+    .catch(showNotFound);
+}
+
+// トップのニュース：<ul class="news-list" data-latest="7" data-src="data/news.json"> に、
+// 新しい順に data-latest の件数を入れ替える（読み込めないときは HTML に書いた予備のまま）
 function setupLatestNews() {
   const list = document.querySelector(".news-list[data-latest]");
   if (!list) return;
   const count = Number(list.dataset.latest) || 5;
-  fetch(list.dataset.src || "news.html")
-    .then((res) => (res.ok ? res.text() : Promise.reject(res.status)))
-    .then((html) => {
-      const doc = new DOMParser().parseFromString(html, "text/html");
-      const items = Array.from(doc.querySelectorAll(".news-list .news-item")).slice(0, count);
+  loadNews(list.dataset.src || "data/news.json")
+    .then((items) => {
       if (!items.length) return;
-      list.replaceChildren(...items.map((item) => document.importNode(item, true)));
-      applyLanguage(document.documentElement.lang === "en" ? "en" : "ja");
+      list.replaceChildren(...items.slice(0, count).map(newsItemElement));
+      applyLanguage(currentLang());
     })
     .catch(() => {
       // 予備をそのまま表示する
@@ -102,7 +246,7 @@ function setupMenu() {
 // ニュース一覧のページ送りとカテゴリーの絞り込み
 // <ul class="news-list" data-per-page="10"> のように件数を書くと、その件数ごとにページを分ける
 // 各ニュースの data-category と、カテゴリー選択欄（#news-filter-select）の値で絞り込む
-// 表示中の状態は URL の ?category=paper&page=2 で表す（JavaScript が動かない環境では全件表示）
+// 表示中の状態は URL の ?category=paper&page=2 で表す
 // ページ番号を押したときは読み込み直さずに中身だけ入れ替え、一覧の先頭までスクロールする
 function setupPagination() {
   const list = document.querySelector(".news-list[data-per-page]");

@@ -3041,3 +3041,114 @@ main .container {
   margin: 16px auto;
   image-rendering: pixelated;   /* QR コードの白黒の境目をぼかさない */
 }
+
+/* ---------- ニュースのプレビュー（news-preview.html） ----------
+   左：Pages CMS に書くソース，右：サイトでの見え方．狭い画面では上下に並べる */
+.news-preview__lang {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.news-preview__lang button {
+  font: inherit;
+  padding: 8px 20px;
+  border: 1px solid var(--color-main);
+  background: var(--color-bg);
+  color: var(--color-main);
+  cursor: pointer;
+}
+
+.news-preview__lang button[aria-pressed="true"] {
+  background: var(--color-main);
+  color: #fff;
+}
+
+.news-preview__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); /* 表示側を広めにして，一覧の見え方を実際に近づける */
+  gap: 32px;
+  align-items: start;
+}
+
+.news-preview__heading {
+  font-size: 1.25rem;
+  color: var(--color-main);
+  padding-bottom: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--color-main);
+}
+
+.news-preview__pane label {
+  display: block;
+  font-weight: 700;
+  margin: 16px 0 6px;
+}
+
+.news-preview__pane textarea {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  font-family: ui-monospace, SFMono-Regular, Consolas, "BIZ UDGothic", monospace;
+  font-size: 0.9rem;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.news-preview__note {
+  font-size: 0.875rem;
+  color: var(--color-text-sub);
+  margin-top: 8px;
+}
+
+.news-preview__warnings {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.news-preview__warnings li {
+  border-left: 4px solid var(--color-focus);
+  background: #fff8db;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+}
+
+.news-preview__result {
+  border: 1px solid var(--color-border);
+  padding: 24px;
+}
+
+.news-preview__label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-text-sub);
+  margin-bottom: 8px;
+}
+
+.news-preview__result .news-list {
+  margin-bottom: 32px;
+}
+
+.news-preview__title {
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+  color: var(--color-main);
+  line-height: 1.5;
+  margin-bottom: 24px;
+}
+
+.news-preview__empty {
+  color: var(--color-text-sub);
+}
+
+@media (max-width: 900px) {
+  .news-preview__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .news-preview__result {
+    padding: 16px;
+  }
+}
