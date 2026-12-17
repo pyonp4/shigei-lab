@@ -1,0 +1,104 @@
+# 行事紹介（Pages CMS の「行事紹介」で編集する．書いてある順番でサイトに並ぶ）
+events:
+  - month_ja: 4月または5月
+    month_en: April or May
+    title_ja: 歓迎会
+    title_en: Welcome Party
+    join: all
+    text_ja: 新しく研究室に加わったメンバーを全員で歓迎します！先輩や研究室のみんなと一気に仲良くなれるチャンスです．
+    text_en: A party to welcome our new members! It's the perfect chance to chat with seniors and everyone in the lab, so come and get to know us.
+    photos:
+      - image: images/gyouji/kangeikai.jpg
+        alt: 歓迎会のお店で，先生と学生が並んだ集合写真
+  - month_ja: 7月7日
+    month_en: July 7
+    title_ja: 七夕
+    title_en: Tanabata
+    join: free
+    text_ja: みんなで短冊をつくって笹に飾ります．研究の成功に就活，ちょっとした個人的なお願いまで，願いごとは自由です！
+    text_en: We make tanabata wish strips and hang them on bamboo. Research breakthroughs, job offers, or something totally personal—write whatever you wish for!
+    photos:
+      - image: images/gyouji/tanabata_kazari.jpg
+        alt: 研究室の窓辺に張ったひもへ短冊を飾る3人の学生
+  - month_ja: 7月下旬〜8月上旬
+    month_en: Late July – Early August
+    title_ja: 前期慰労会
+    title_en: End-of-Semester Party
+    join: all
+    text_ja: 前期の研究や授業を乗り切ったことを，全員でねぎらいます．夏休み前にみんなでほっと一息つく会です！
+    text_en: A party to celebrate getting through the first semester. We relax together before summer break begins!
+    photos:
+      - image: images/gyouji/nomikai_yoru.jpg
+        alt: 前期慰労会で撮った先生と学生の集合写真
+  - month_ja: 12月24日
+    month_en: December 24
+    title_ja: クリスマス
+    title_en: Christmas
+    join: free
+    text_ja: クリスマスイブは研究室でクリスマス気分を楽しみます．その日にいる人は誰でも気軽に参加できます！
+    text_en: We celebrate Christmas Eve together in the lab. Anyone who's around is welcome to join and enjoy the holiday mood!
+    photos:
+      - image: images/gyouji/christmas_cake.jpg
+        alt: サンタの帽子をかぶってケーキを取り分ける様子
+  - month_ja: 12月下旬
+    month_en: Late December
+    title_ja: 忘年会
+    title_en: Year-End Party
+    join: all
+    text_ja: 1年をふり返りながら，全員でお互いの頑張りをねぎらいます．卒論・修論のラストスパートに向けて，楽しく1年をしめくくります！
+    text_en: We look back on the year and celebrate everyone's hard work. A fun way to wrap up the year before the final push on theses!
+  - month_ja: 1月下旬
+    month_en: Late January
+    title_ja: OB・OG講演会
+    title_en: Alumni Talks
+    join: none
+    text_ja: 社会人の先輩2名をお招きし，就職活動や仕事のこと，学生時代の過ごし方などについてお話を伺います．
+    text_en: We invite two alumni working in industry to talk about job hunting, their work, and how to make the most of student life.
+    photos:
+      - image: images/gyouji/ob_og_kouenkai.jpg
+        alt: スクリーンに「OB講演会」と映し，オンラインでつないだ先輩の話を聞く学生たち
+  - month_ja: 3月15日
+    month_en: March 15
+    title_ja: 卒業式
+    title_en: Graduation Day
+    join: none
+    text_ja: 卒業式の日は，研究室でごちそうを囲んで，卒業・修了するメンバーをお祝いします！
+    text_en: On graduation day, we gather in the lab around a feast to celebrate our graduating members!
+    photos:
+      - image: images/gyouji/sotsugyoushiki.jpg
+        alt: 卒業式の日に，研究室でピザやお寿司を囲むメンバー
+  - month_ja: 3月下旬
+    month_en: Late March
+    title_ja: 送別会
+    title_en: Farewell Party
+    join: all
+    text_ja: 卒業・修了するメンバーを全員で送り出します．新しい道へ進む仲間にエールを送る，ちょっぴりさみしくてにぎやかな1年の締めくくりです．
+    text_en: We send off our graduating members with warm wishes for their next chapter. A slightly emotional, but always lively, end to the year.
+    photos:
+      - image: images/gyouji/nomikai_mise.jpg
+        alt: 送別会のお店の前に並んだ先生と学生の集合写真
+gallery:
+  - image: images/gyouji/tanabata_kaku.jpg
+    alt: 机を囲んで短冊に願いごとを書く学生たち
+  - image: images/gyouji/kenkyushitsu_1.jpg
+    alt: 研究室で輪になって話す学生たち
+  - image: images/gyouji/ryouri.jpg
+    alt: 研究室で炊飯器の炊き込みご飯を取り分ける様子
+  - image: images/gyouji/christmas_party.jpg
+    alt: 研究室の机にピザを並べて集まるメンバー
+  - image: images/gyouji/christmas_pizza.jpg
+    alt: 机に並んだピザと飲み物
+  - image: images/gyouji/student_branch.jpg
+    alt: 鹿児島大学 Student Branch のポスターの前で発表する学生
+  - image: images/gyouji/symposium.jpg
+    alt: 国際シンポジウムの会場で，スクリーンを使って英語で発表する学生
+  - image: images/gyouji/yakushima.jpg
+    alt: 霧の森の大きな杉の前で，両手を広げて並ぶ学生たち
+  - image: images/gyouji/gakui_juyoshiki.jpg
+    alt: 学位授与式のスクリーンの前で，学位記を持って先生と並ぶ卒業生たち
+  - image: images/gyouji/rouka.jpg
+    alt: スーツ姿の学生たちが廊下の窓辺で写真を撮っている後ろ姿
+  - image: images/gyouji/ishin_nondadon.jpg
+    alt: 窓際のカウンターで，焼酎の瓶やノートパソコンを手に集まる学生たち
+  - image: images/gyouji/kenkyushitsu_2.jpg
+    alt: 本棚と机が並ぶ研究室の様子

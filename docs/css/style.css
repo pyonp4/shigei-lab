@@ -955,6 +955,17 @@ main .container {
   grid-column: 1 / -1;
 }
 
+/* 編集画面で大きさを選んだ写真（おまかせのときは上の決まりで並ぶ） */
+.timeline-photos img.is-full {
+  grid-column: 1 / -1;
+  aspect-ratio: auto;
+}
+
+.timeline-photos img.is-half {
+  grid-column: auto;
+  aspect-ratio: 4 / 3;
+}
+
 /* 研究室ギャラリー（写真の比率はそのまま、段組みで並べる） */
 .event-gallery {
   columns: 3 240px;   /* 広い画面では3列、狭くなると2列・1列 */
@@ -968,6 +979,11 @@ main .container {
   height: auto;
   margin-bottom: 16px;
   break-inside: avoid;
+}
+
+/* 編集画面で「横いっぱい」を選んだ写真（列を区切って幅いっぱいに出す） */
+.event-gallery img.is-wide {
+  column-span: all;
 }
 
 /* ---------- ゼミ紹介（表） ---------- */

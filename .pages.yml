@@ -2,14 +2,15 @@
 # 研究室メンバーが GitHub でログインし，ブラウザのフォームからニュースを追加・編集するためのもの
 #
 # しくみ：
-#   1. Pages CMS で保存すると，content/news/（ニュース．1件1ファイル）や content/members/（メンバー．1人1ファイル），content/careers.yml（就職先）にコミットされる
+#   1. Pages CMS で保存すると，content/news/（ニュース．1件1ファイル）や content/members/（メンバー．1人1ファイル），content/careers.yml（就職先），content/events.yml（行事紹介）にコミットされる
 #   2. GitHub Actions（.github/workflows/content.yml）が確かめて，サイトのファイルを作り直してコミットする
 #      ニュース → docs/data/news.json（サイトが読んで一覧・詳細ページを表示する）
 #      メンバー → docs/members.html の自動で作る部分
 #      就職先   → docs/careers.html の自動で作る部分
+#      行事紹介 → docs/events.html の自動で作る部分
 
 # アップロードした画像の置き場所（input：リポジトリ内の場所，output：サイトからの場所）
-# ニュースの写真は images/news/，メンバーの写真は images/members/ のフォルダに入れる
+# ニュースの写真は images/news/，メンバーの写真は images/members/，行事の写真は images/gyouji/ のフォルダに入れる
 media:
   input: docs/images
   output: images
@@ -287,3 +288,114 @@ content:
                 label: 旧社名（任意）
                 description: 社名が変わった会社だけ，その学生が入ったときの社名を書く．サイトでは「（旧：○○）」と出る
                 type: string
+
+  - name: events
+    label: 行事紹介
+    description: 「1年の流れ」の行事と，「研究室ギャラリー」の写真を編集します．行を開くと中身を編集でき，左の点々をつかんで上下に動かすと，サイトでの並び順が変わります．保存すると1〜2分でサイトに反映されます．
+    type: file
+    path: content/events.yml
+    format: yaml
+    fields:
+      - name: events
+        label: 1年の流れ
+        description: 年度の順（4月始まり）に並べる
+        type: object
+        list:
+          collapsible:
+            collapsed: true
+            summary: "{month_ja}　{title_ja}"
+        fields:
+          - name: month_ja
+            label: 時期（例：7月7日，7月下旬〜8月上旬）
+            type: string
+            required: true
+          - name: month_en
+            label: 時期（英語）
+            description: 例：July 7，Late July – Early August
+            type: string
+          - name: title_ja
+            label: 行事名
+            type: string
+            required: true
+          - name: title_en
+            label: 行事名（英語）
+            type: string
+          - name: join
+            label: 参加
+            description: 行事名の横に出る
+            type: select
+            required: true
+            default: none
+            options:
+              values:
+                - value: all
+                  label: （全員参加）
+                - value: free
+                  label: （参加自由）
+                - value: none
+                  label: 書かない
+          - name: text_ja
+            label: 説明
+            type: text
+            required: true
+          - name: text_en
+            label: 説明（英語）
+            type: text
+          - name: photos
+            label: 写真（任意）
+            description: images/gyouji/ のフォルダにアップロードする．何枚でも並べられる
+            type: object
+            list:
+              collapsible:
+                collapsed: true
+                summary: "{alt}"
+            fields:
+              - name: image
+                label: 写真
+                type: image
+                required: true
+              - name: alt
+                label: 写真の説明（何が写っているか）
+                description: 目の見えない人の読み上げに使う（例：歓迎会のお店で，先生と学生が並んだ集合写真）
+                type: string
+                required: true
+              - name: size
+                label: 大きさ
+                type: select
+                default: auto
+                options:
+                  values:
+                    - value: auto
+                      label: おまかせ（1枚なら横いっぱい，2枚なら半分ずつ）
+                    - value: full
+                      label: 横いっぱい
+                    - value: half
+                      label: 半分
+      - name: gallery
+        label: 研究室ギャラリー
+        description: images/gyouji/ のフォルダにアップロードする．縦横の比率がばらばらでも，段組みで自然に並ぶ
+        type: object
+        list:
+          collapsible:
+            collapsed: true
+            summary: "{alt}"
+        fields:
+          - name: image
+            label: 写真
+            type: image
+            required: true
+          - name: alt
+            label: 写真の説明（何が写っているか）
+            description: 目の見えない人の読み上げに使う（例：研究室で輪になって話す学生たち）
+            type: string
+            required: true
+          - name: size
+            label: 大きさ
+            type: select
+            default: normal
+            options:
+              values:
+                - value: normal
+                  label: ふつう
+                - value: wide
+                  label: 横いっぱい（列を区切って大きく出す）

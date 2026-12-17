@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>編集画面｜重井研究室</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap">
+  <link rel="stylesheet" href="admin.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="bar">
+    <button type="button" class="bar__menu" id="menu-btn" aria-expanded="false" aria-controls="nav" hidden>メニュー</button>
+    <a class="bar__title" href="#/">重井研究室 <span>編集画面</span></a>
+    <div class="bar__user" id="user"></div>
+  </header>
+  <div class="shell">
+    <nav class="side" id="nav" aria-label="編集画面のメニュー" hidden></nav>
+    <main id="main" tabindex="-1">
+      <p class="loading">読み込み中です…</p>
+      <noscript><p>この編集画面は JavaScript を使います．ブラウザの設定で JavaScript を有効にしてください．</p></noscript>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

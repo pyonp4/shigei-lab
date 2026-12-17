@@ -3,13 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm run build:news && npm run build:members && npm run build:careers",
+    "build": "npm run build:news && npm run build:members && npm run build:careers && npm run build:events",
     "build:news": "node scripts/build-news.mjs",
     "check:news": "node scripts/build-news.mjs --check",
     "build:members": "node scripts/build-members.mjs",
     "check:members": "node scripts/build-members.mjs --check",
     "build:careers": "node scripts/build-careers.mjs",
-    "check:careers": "node scripts/build-careers.mjs --check"
+    "check:careers": "node scripts/build-careers.mjs --check",
+    "build:events": "node scripts/build-events.mjs",
+    "check:events": "node scripts/build-events.mjs --check"
   },
   "devDependencies": {
     "cheerio": "1.0.0",
