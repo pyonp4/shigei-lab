@@ -60,7 +60,7 @@ content:
               label: イベント
       - name: title_ja
         label: タイトル（日本語）
-        description: 句読点は「，」「．」を使う．文中にリンクを入れるときは [リンクにする文字](https://…) と書く
+        description: ソース（Markdown）で書く．文中にリンクを入れるときは [リンクにする文字](https://…) と書く．「、」「。」は自動で「，」「．」に直る．見え方は https://pyonp4.github.io/shigei-lab/news-preview.html で確かめられる
         type: text
         required: true
       - name: title_en
@@ -75,13 +75,17 @@ content:
         fields:
           - name: body_ja
             label: 本文（日本語）
-            description: 文章・表・写真を好きな順に書ける．表は1列目が項目，2列目が内容になる（1行目も普通の行として表示）．写真は1つの段落に1枚だけ置くと横幅いっぱいで表示される．写真には必ず説明を付ける．「、」「。」は自動で「，」「．」に直る
-            type: rich-text
+            description: >-
+              ソース（Markdown）で書く．仕上がりは https://pyonp4.github.io/shigei-lab/news-preview.html に貼り付けると確かめられる．
+              表は「| 項目 | 内容 |」の行を並べ，2行目に「| --- | --- |」を入れる（1列目が項目になる．1行目も普通の行として表示）．表の中の改行は <br> と書く．
+              写真は左のメニューの「Media」でアップロードし，1つの段落に ![何が写っているか](images/news/ファイル名.jpg) と1枚だけ書くと横幅いっぱいで表示される（説明は必須）．
+              「、」「。」は自動で「，」「．」に直る
+            type: code
             options:
               format: markdown
           - name: body_en
             label: 本文（英語）
-            description: 空のままなら，英語表示でも日本語の本文が出る
-            type: rich-text
+            description: 書き方は日本語と同じ．空のままなら，英語表示でも日本語の本文が出る
+            type: code
             options:
               format: markdown
