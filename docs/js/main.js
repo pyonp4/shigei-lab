@@ -151,7 +151,7 @@ function setupLanguage() {
 }
 
 // ニュースの詳細ページ：news-detail.html?id=2026-11-04-news の id のニュースを data/news.json から探して表示する
-// 本文・情報の表の HTML は，scripts/build-news.mjs が使ってよいタグだけに整えてから news.json に入れている
+// 本文の HTML は，scripts/build-news.mjs が Markdown から作り，使ってよいタグだけに整えてから news.json に入れている
 function setupNewsDetail() {
   const article = document.querySelector("[data-news-detail]");
   if (!article) return;
@@ -193,24 +193,8 @@ function setupNewsDetail() {
       // 言語切り替えが覚えている日本語（「読み込み中…」など）を捨て，入れ直した日本語を覚え直させる
       [$("title"), $("crumb"), $("cat"), docTitle].forEach((el) => delete el.dataset.ja);
 
-      let html = "";
-      if (d.body_ja) {
-        html += `<div class="news-body" data-en="${escapeHtml(d.body_en || d.body_ja)}">${d.body_ja}</div>`;
-      }
-      if (d.info && d.info.length) {
-        html += `<table class="info-table">${d.info
-          .map(
-            (r) =>
-              `<tr><th scope="row" data-en="${escapeHtml(r.label_en)}">${r.label_ja}</th>` +
-              `<td data-en="${escapeHtml(r.value_en)}">${r.value_ja}</td></tr>`
-          )
-          .join("")}</table>`;
-      }
-      (d.photos || []).forEach((p) => {
-        html +=
-          `<figure><img src="${escapeHtml(p.src)}" width="${Number(p.width) || ""}" height="${Number(p.height) || ""}" ` +
-          `alt="${escapeHtml(p.alt_ja)}" data-alt-en="${escapeHtml(p.alt_en || p.alt_ja)}" loading="lazy"></figure>`;
-      });
+      // 本文（文章・情報の表・写真）は build-news.mjs で HTML にしてある．英語は data-en に入れて言語切り替えで入れ替える
+      const html = `<div class="news-body" data-en="${escapeHtml(d.body_en || d.body_ja)}">${d.body_ja}</div>`;
       article.innerHTML = html;
       applyLanguage(currentLang());
     })

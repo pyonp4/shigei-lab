@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import sanitizeHtml from "sanitize-html";
 import sizeOf from "image-size";
+import { marked } from "marked";
+import * as cheerio from "cheerio";
 
 const SRC = "content/news";
 const OUT = "docs/data/news.json";
@@ -22,36 +24,88 @@ const NEW_TAB = { ja: "（新しいタブで開きます）", en: "(opens in a n
 
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
 const toSitePunctuation = (text) => text.replace(/、/g, "，").replace(/。/g, "．");
-const escapeHtml = (text) =>
-  text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-// 外部リンク（http/https）は新しいタブで開き，読み上げ用に「新しいタブで開きます」を添える
-const externalLink = (url, label, lang) =>
-  `<a class="ext-link" href="${url}" target="_blank" rel="noopener">${label}<span class="visually-hidden">${NEW_TAB[lang]}</span></a>`;
-
-// 本文（Pages CMS のリッチテキスト＝HTML）から，使ってよいタグだけを残す
-const cleanBody = (html, lang) => {
-  const clean = sanitizeHtml(html, {
-    allowedTags: ["p", "br", "strong", "b", "em", "i", "a", "ul", "ol", "li", "h2", "h3", "blockquote"],
-    allowedAttributes: { a: ["href"] },
+// 本文（Pages CMS のリッチテキスト．Markdown で保存される）を，サイトに出す HTML にする
+//  - 使ってよいタグだけを残す（<script> や onclick などは消える）
+//  - 表は情報の表（info-table）にし，各行の1列目を項目（th）にする．Markdown の表の1行目（見出し行）も普通の行として扱う
+//  - 1つだけ置いた画像は，横幅いっぱいの写真（<figure>）にし，縦横のサイズを付ける
+//  - 外部リンクは新しいタブで開く．日本語の本文は「、」「。」を「，」「．」に直す
+const renderBody = (markdown, lang, where, errors) => {
+  const raw = marked.parse(markdown, { gfm: true, breaks: false });
+  const clean = sanitizeHtml(raw, {
+    allowedTags: ["p", "br", "strong", "b", "em", "i", "a", "ul", "ol", "li", "h1", "h2", "h3", "h4", "blockquote",
+      "table", "thead", "tbody", "tr", "th", "td", "img"],
+    allowedAttributes: { a: ["href"], img: ["src", "alt"] },
     allowedSchemes: ["http", "https", "mailto"],
-    transformTags: { b: "strong", i: "em", h1: "h2" },
+    transformTags: { b: "strong", i: "em", h1: "h2", h4: "h3" },
   });
-  return clean
-    .replace(/<a href="(https?:\/\/[^"]*)">([\s\S]*?)<\/a>/g, (all, url, label) => externalLink(url, label, lang))
-    .replace(/<p>(\s|&nbsp;|<br \/>)*<\/p>/g, "")
-    .trim();
-};
+  const $ = cheerio.load(clean, null, false);
 
-// 表の内容など1行の文：[文字](URL) をリンクに，改行を <br> にする
-const formatInline = (text, lang) =>
-  escapeHtml(text)
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (all, label, url) => {
-      if (/^https?:\/\//i.test(url)) return externalLink(url, label, lang);
-      if (/^mailto:/i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url)) return `<a href="${url}">${label}</a>`;
-      return label;
-    })
-    .replace(/\r?\n/g, "<br>");
+  if (lang === "ja") {
+    const walk = (node) => {
+      if (node.type === "text") node.data = toSitePunctuation(node.data);
+      (node.children || []).forEach(walk);
+    };
+    $.root().contents().each((i, n) => walk(n));
+  }
+
+  $("a").each((i, el) => {
+    const a = $(el);
+    const href = a.attr("href") || "";
+    if (/^https?:\/\//i.test(href)) {
+      a.attr({ class: "ext-link", target: "_blank", rel: "noopener" });
+      a.append(`<span class="visually-hidden">${NEW_TAB[lang]}</span>`);
+    }
+  });
+
+  $("table").each((i, el) => {
+    const rows = $(el).find("tr").toArray()
+      .map((tr) => $(tr).children("th,td").toArray().map((c) => $(c).html().trim()))
+      .filter((cells) => cells.some((c) => c !== ""));
+    const body = rows
+      .map((cells) => `<tr><th scope="row">${cells[0]}</th>${cells.slice(1).map((c) => `<td>${c}</td>`).join("")}</tr>`)
+      .join("");
+    $(el).replaceWith(`<table class="info-table">${body}</table>`);
+  });
+
+  $("img").each((i, el) => {
+    const img = $(el);
+    let src = (img.attr("src") || "").replace(/^\/+/, "").replace(/^docs\//, "");
+    const alt = (img.attr("alt") || "").trim();
+    if (!alt) errors.push(`${where}: 本文（${lang === "ja" ? "日本語" : "英語"}）の画像（${src}）に説明を書いてください（画面を読み上げて使う人のため）`);
+    let size = null;
+    if (/^https?:\/\//i.test(src)) {
+      errors.push(`${where}: 画像（${src}）は Pages CMS からアップロードしてください（外部の画像は使えません）`);
+    } else {
+      let path = "";
+      try {
+        path = src.split("/").includes("..") ? "" : join(SITE, decodeURI(src));
+      } catch (e) {
+        // 読めない書き方の URL は「見つかりません」として扱う
+      }
+      if (!path || !existsSync(path)) errors.push(`${where}: 画像（${src}）が見つかりません`);
+      else {
+        try {
+          size = sizeOf(path);
+        } catch (e) {
+          errors.push(`${where}: ${src} を画像として読めません`);
+        }
+      }
+    }
+    img.attr({ src, alt, loading: "lazy" });
+    if (size) img.attr({ width: String(size.width), height: String(size.height) });
+    // 画像だけの段落は，写真（figure）にする
+    const p = img.parent("p");
+    if (p.length && p.contents().toArray().every((n) => n === el || (n.type === "text" && !n.data.trim()))) {
+      p.replaceWith(`<figure>${$.html(img)}</figure>`);
+    }
+  });
+
+  $("p").each((i, el) => {
+    if (!$(el).text().trim() && !$(el).find("img").length) $(el).remove();
+  });
+  return $.html().trim();
+};
 
 const errors = [];
 const items = [];
@@ -99,63 +153,12 @@ for (const file of readdirSync(SRC).filter((f) => f.endsWith(".md")).sort()) {
     errors.push(`${where}: リンク先は https:// から始まる URL かサイト内のファイル名にしてください`);
   }
 
-  // ===== 詳細ページ（本文・情報の表・写真のどれかがあれば作る） =====
+  // ===== 詳細ページ（本文があれば作る） =====
   const d = data.detail && typeof data.detail === "object" ? data.detail : {};
-  const detail = {
-    body_ja: toSitePunctuation(cleanBody(str(d.body_ja), "ja")),
-    body_en: cleanBody(str(d.body_en), "en"),
-    info: [],
-    photos: [],
-  };
-
-  (Array.isArray(d.info) ? d.info : []).forEach((row, i) => {
-    const r = row || {};
-    const label_ja = toSitePunctuation(str(r.label_ja));
-    const value_ja = toSitePunctuation(str(r.value_ja));
-    if (!label_ja && !value_ja) return; // 空の行は無視する
-    if (!label_ja || !value_ja) {
-      errors.push(`${where}: 情報の表の${i + 1}行目は「項目」と「内容」の両方を書いてください`);
-      return;
-    }
-    detail.info.push({
-      label_ja: escapeHtml(label_ja),
-      label_en: escapeHtml(str(r.label_en) || label_ja),
-      value_ja: formatInline(value_ja, "ja"),
-      value_en: formatInline(str(r.value_en) || value_ja, "en"),
-    });
-  });
-
-  (Array.isArray(d.photos) ? d.photos : []).forEach((photo, i) => {
-    const p = photo || {};
-    const src = str(p.image).replace(/^\/+/, "").replace(/^docs\//, "");
-    if (!src) return;
-    const alt_ja = toSitePunctuation(str(p.alt_ja));
-    if (!alt_ja) errors.push(`${where}: 写真${i + 1}の説明（日本語）を書いてください（画面を読み上げて使う人のため）`);
-    const path = join(SITE, decodeURI(src));
-    if (!existsSync(path)) {
-      errors.push(`${where}: 写真${i + 1}の画像（${src}）が見つかりません`);
-      return;
-    }
-    let size = {};
-    try {
-      size = sizeOf(path);
-    } catch (e) {
-      errors.push(`${where}: 写真${i + 1}（${src}）を画像として読めません`);
-      return;
-    }
-    detail.photos.push({
-      src,
-      width: size.width,
-      height: size.height,
-      alt_ja,
-      alt_en: str(p.alt_en) || alt_ja,
-    });
-  });
-
-  if (detail.body_ja || detail.info.length || detail.photos.length) {
-    if (!detail.body_en) detail.body_en = detail.body_ja;
-    item.detail = detail;
-  }
+  const body_ja = str(d.body_ja) ? renderBody(str(d.body_ja), "ja", where, errors) : "";
+  const body_en = str(d.body_en) ? renderBody(str(d.body_en), "en", where, errors) : "";
+  if (body_ja) item.detail = { body_ja, body_en: body_en || body_ja };
+  else if (body_en) errors.push(`${where}: 詳細ページの本文（日本語）が空です`);
 
   items.push({ file, item });
 }

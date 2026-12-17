@@ -7,35 +7,8 @@
       "title_ja": "情報・生体工学PGのB3を対象に研究室紹介を行いました",
       "title_en": "We held a lab introduction for 3rd-year students of the Information and Biomedical Engineering Program",
       "detail": {
-        "body_ja": "<p>2026年11月4日，情報・生体工学プログラムの3年生（B3）を対象に，重井研究室の研究室紹介を行いました．</p><p>研究室に興味を持った方には，ゼミ室でさらに詳しく研究室を紹介します．あわせて研究室の見学もでき，研究室の学生と直接話すこともできます．</p><p>希望する方は，<strong>都合のよい日時を複数</strong>挙げて，メールでご連絡ください．</p>",
-        "body_en": "<p>On November 4, 2026, we gave an introduction to Shigei Lab for 3rd-year undergraduates (B3) of the Information and Biomedical Engineering Program.</p><p>If you are interested in our lab, we can give you a more detailed introduction in our seminar room. You can also tour the lab at the same time and talk with our current students.</p><p>If you would like to come, please email us with <strong>several dates and times that suit you</strong>.</p>",
-        "info": [
-          {
-            "label_ja": "対象",
-            "label_en": "Eligible",
-            "value_ja": "情報・生体工学プログラムの3年生（B3）",
-            "value_en": "3rd-year students (B3) of the Information and Biomedical Engineering Program"
-          },
-          {
-            "label_ja": "内容",
-            "label_en": "What you can do",
-            "value_ja": "ゼミ室での研究室紹介，研究室見学，研究室の学生との懇談",
-            "value_en": "A more detailed lab introduction in the seminar room, a lab tour, and a chance to talk with current students"
-          },
-          {
-            "label_ja": "申し込み方法",
-            "label_en": "How to apply",
-            "value_ja": "希望する日時を複数挙げて，メールで連絡",
-            "value_en": "Email us with several dates and times that suit you"
-          },
-          {
-            "label_ja": "メール",
-            "label_en": "Email",
-            "value_ja": "<a href=\"mailto:shigei@ibe.kagoshima-u.ac.jp\">shigei@ibe.kagoshima-u.ac.jp</a>",
-            "value_en": "<a href=\"mailto:shigei@ibe.kagoshima-u.ac.jp\">shigei@ibe.kagoshima-u.ac.jp</a>"
-          }
-        ],
-        "photos": []
+        "body_ja": "<p>2026年11月4日，情報・生体工学プログラムの3年生（B3）を対象に，重井研究室の研究室紹介を行いました．</p>\n<p>研究室に興味を持った方には，ゼミ室でさらに詳しく研究室を紹介します．あわせて研究室の見学もでき，研究室の学生と直接話すこともできます．</p>\n<p>希望する方は，<strong>都合のよい日時を複数</strong>挙げて，メールでご連絡ください．</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">対象</th><td>情報・生体工学プログラムの3年生（B3）</td></tr><tr><th scope=\"row\">内容</th><td>ゼミ室での研究室紹介，研究室見学，研究室の学生との懇談</td></tr><tr><th scope=\"row\">申し込み方法</th><td>希望する日時を複数挙げて，メールで連絡</td></tr><tr><th scope=\"row\">メール</th><td><a href=\"mailto:shigei@ibe.kagoshima-u.ac.jp\">shigei@ibe.kagoshima-u.ac.jp</a></td></tr></tbody></table>",
+        "body_en": "<p>On November 4, 2026, we gave an introduction to Shigei Lab for 3rd-year undergraduates (B3) of the Information and Biomedical Engineering Program.</p>\n<p>If you are interested in our lab, we can give you a more detailed introduction in our seminar room. You can also tour the lab at the same time and talk with our current students.</p>\n<p>If you would like to come, please email us with <strong>several dates and times that suit you</strong>.</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">Eligible</th><td>3rd-year students (B3) of the Information and Biomedical Engineering Program</td></tr><tr><th scope=\"row\">What you can do</th><td>A more detailed lab introduction in the seminar room, a lab tour, and a chance to talk with current students</td></tr><tr><th scope=\"row\">How to apply</th><td>Email us with several dates and times that suit you</td></tr><tr><th scope=\"row\">Email</th><td><a href=\"mailto:shigei@ibe.kagoshima-u.ac.jp\">shigei@ibe.kagoshima-u.ac.jp</a></td></tr></tbody></table>"
       }
     },
     {
@@ -80,43 +53,8 @@
       "title_ja": "本研究室の学生6名のチームが，未踏型人材育成プログラム「ISHIN 2026」に採択されました",
       "title_en": "A team of six students from our lab was selected for ISHIN 2026, a Mitou-style talent development program",
       "detail": {
-        "body_ja": "<p>本研究室の学生6名によるチームが，未踏型人材育成プログラム「ISHIN 2026」（鹿児島版AKATSUKIプロジェクト）の課題自己定義コースに採択されました．8月1日のキックオフから約5か月間，メンターの支援を受けながら開発に取り組みます．</p><p>ISHIN は，鹿児島県内の若手人材を対象に，自ら課題を定義し，IT・テクノロジーを活用して解決に挑む人材育成プログラムです．2026年度は，審査を経て9組が採択されました．</p><p>採択されたプロジェクト「のんだどん」は，鹿児島の焼酎文化をITの側面から盛り上げることを目指す，焼酎のコレクションアプリです．味わった焼酎のボトルを撮影するだけで，AI が銘柄を判別し，自分だけのデジタルの棚にコレクションとして記録できます．</p>",
-        "body_en": "<p>A team of six students from our lab was selected for the Self-Defined Problem Course of ISHIN 2026 (the Kagoshima edition of the AKATSUKI Project), a Mitou-style talent development program. Starting with the kickoff on August 1, the team will work on development for about five months with support from mentors.</p><p>ISHIN is a talent development program for young people in Kagoshima Prefecture, who define problems themselves and take on the challenge of solving them with IT and technology. In 2026, nine teams were selected after screening.</p><p>The selected project, “Nondadon”, is a shochu collection app that aims to liven up Kagoshima’s shochu culture through IT. Just take a photo of the bottle of a shochu you have tasted, and AI identifies the brand and records it as part of your own digital shelf.</p>",
-        "info": [
-          {
-            "label_ja": "プログラム",
-            "label_en": "Program",
-            "value_ja": "未踏型人材育成プログラム「ISHIN 2026」（鹿児島版AKATSUKIプロジェクト）課題自己定義コース",
-            "value_en": "ISHIN 2026, a Mitou-style talent development program (Kagoshima edition of the AKATSUKI Project), Self-Defined Problem Course"
-          },
-          {
-            "label_ja": "プロジェクト名",
-            "label_en": "Project",
-            "value_ja": "のんだどん",
-            "value_en": "Nondadon"
-          },
-          {
-            "label_ja": "メンバー",
-            "label_en": "Members",
-            "value_ja": "M2 江藤 遥香，山下 旺亮<br>M1 石丸 隆稀，尾曲 軍将，川越 悠世，山田 智輝",
-            "value_en": "M2: 江藤 遥香, 山下 旺亮<br>M1: 石丸 隆稀, 尾曲 軍将, 川越 悠世, 山田 智輝"
-          },
-          {
-            "label_ja": "関連リンク",
-            "label_en": "Links",
-            "value_ja": "<a class=\"ext-link\" href=\"https://mitou-ishin.com/\" target=\"_blank\" rel=\"noopener\">ISHIN 2026 公式サイト<span class=\"visually-hidden\">（新しいタブで開きます）</span></a><br><a class=\"ext-link\" href=\"https://main.d1z06gvf79o0ov.amplifyapp.com/\" target=\"_blank\" rel=\"noopener\">のんだどん 公式サイト<span class=\"visually-hidden\">（新しいタブで開きます）</span></a>",
-            "value_en": "<a class=\"ext-link\" href=\"https://mitou-ishin.com/\" target=\"_blank\" rel=\"noopener\">ISHIN 2026 official site<span class=\"visually-hidden\">(opens in a new tab)</span></a><br><a class=\"ext-link\" href=\"https://main.d1z06gvf79o0ov.amplifyapp.com/\" target=\"_blank\" rel=\"noopener\">Nondadon official site<span class=\"visually-hidden\">(opens in a new tab)</span></a>"
-          }
-        ],
-        "photos": [
-          {
-            "src": "images/news/ishin2026_team.jpg",
-            "width": 1706,
-            "height": 960,
-            "alt_ja": "コンクリートの壁の前で腕を組んで並ぶ，のんだどんチームの学生6名",
-            "alt_en": "Six students of the Nondadon team standing with their arms crossed in front of a concrete wall"
-          }
-        ]
+        "body_ja": "<p>本研究室の学生6名によるチームが，未踏型人材育成プログラム「ISHIN 2026」（鹿児島版AKATSUKIプロジェクト）の課題自己定義コースに採択されました．8月1日のキックオフから約5か月間，メンターの支援を受けながら開発に取り組みます．</p>\n<p>ISHIN は，鹿児島県内の若手人材を対象に，自ら課題を定義し，IT・テクノロジーを活用して解決に挑む人材育成プログラムです．2026年度は，審査を経て9組が採択されました．</p>\n<p>採択されたプロジェクト「のんだどん」は，鹿児島の焼酎文化をITの側面から盛り上げることを目指す，焼酎のコレクションアプリです．味わった焼酎のボトルを撮影するだけで，AI が銘柄を判別し，自分だけのデジタルの棚にコレクションとして記録できます．</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">プログラム</th><td>未踏型人材育成プログラム「ISHIN 2026」（鹿児島版AKATSUKIプロジェクト）課題自己定義コース</td></tr><tr><th scope=\"row\">プロジェクト名</th><td>のんだどん</td></tr><tr><th scope=\"row\">メンバー</th><td>M2 江藤 遥香，山下 旺亮<br>M1 石丸 隆稀，尾曲 軍将，川越 悠世，山田 智輝</td></tr><tr><th scope=\"row\">関連リンク</th><td><a href=\"https://mitou-ishin.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">ISHIN 2026 公式サイト<span class=\"visually-hidden\">（新しいタブで開きます）</span></a><br><a href=\"https://main.d1z06gvf79o0ov.amplifyapp.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">のんだどん 公式サイト<span class=\"visually-hidden\">（新しいタブで開きます）</span></a></td></tr></tbody></table>\n<figure><img src=\"images/news/ishin2026_team.jpg\" alt=\"コンクリートの壁の前で腕を組んで並ぶ，のんだどんチームの学生6名\" loading=\"lazy\" width=\"1706\" height=\"960\"></figure>",
+        "body_en": "<p>A team of six students from our lab was selected for the Self-Defined Problem Course of ISHIN 2026 (the Kagoshima edition of the AKATSUKI Project), a Mitou-style talent development program. Starting with the kickoff on August 1, the team will work on development for about five months with support from mentors.</p>\n<p>ISHIN is a talent development program for young people in Kagoshima Prefecture, who define problems themselves and take on the challenge of solving them with IT and technology. In 2026, nine teams were selected after screening.</p>\n<p>The selected project, “Nondadon”, is a shochu collection app that aims to liven up Kagoshima’s shochu culture through IT. Just take a photo of the bottle of a shochu you have tasted, and AI identifies the brand and records it as part of your own digital shelf.</p>\n<table class=\"info-table\"><tbody><tr><th scope=\"row\">Program</th><td>ISHIN 2026, a Mitou-style talent development program (Kagoshima edition of the AKATSUKI Project), Self-Defined Problem Course</td></tr><tr><th scope=\"row\">Project</th><td>Nondadon</td></tr><tr><th scope=\"row\">Members</th><td>M2: 江藤 遥香, 山下 旺亮<br>M1: 石丸 隆稀, 尾曲 軍将, 川越 悠世, 山田 智輝</td></tr><tr><th scope=\"row\">Links</th><td><a href=\"https://mitou-ishin.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">ISHIN 2026 official site<span class=\"visually-hidden\">(opens in a new tab)</span></a><br><a href=\"https://main.d1z06gvf79o0ov.amplifyapp.com/\" class=\"ext-link\" target=\"_blank\" rel=\"noopener\">Nondadon official site<span class=\"visually-hidden\">(opens in a new tab)</span></a></td></tr></tbody></table>\n<figure><img src=\"images/news/ishin2026_team.jpg\" alt=\"Six students of the Nondadon team standing with their arms crossed in front of a concrete wall\" loading=\"lazy\" width=\"1706\" height=\"960\"></figure>"
       }
     },
     {

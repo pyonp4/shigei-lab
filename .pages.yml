@@ -70,50 +70,18 @@ content:
         required: true
       - name: detail
         label: 詳細ページ（任意）
-        description: 本文・情報の表・写真のどれかを書くと，詳細ページ（news-detail.html）が自動ででき，一覧のタイトルがそのページへのリンクになる．空のままなら詳細ページは作らない
+        description: 本文を書くと詳細ページ（news-detail.html）が自動ででき，一覧のタイトルがそのページへのリンクになる．空のままなら詳細ページは作らない
         type: object
         fields:
           - name: body_ja
             label: 本文（日本語）
-            description: 句読点は「，」「．」を使う（「、」「。」は自動で直る）
+            description: 文章・表・写真を好きな順に書ける．表は1列目が項目，2列目が内容になる（1行目も普通の行として表示）．写真は1つの段落に1枚だけ置くと横幅いっぱいで表示される．写真には必ず説明を付ける．「、」「。」は自動で「，」「．」に直る
             type: rich-text
+            options:
+              format: markdown
           - name: body_en
             label: 本文（英語）
             description: 空のままなら，英語表示でも日本語の本文が出る
             type: rich-text
-          - name: info
-            label: 情報の表
-            description: 「対象」「日時」「場所」のような項目と内容の組を，1行ずつ追加する．内容の中で改行すると，表の中でも改行される．リンクは [リンクにする文字](https://…)，メールは [アドレス](mailto:アドレス) と書く
-            type: object
-            list: true
-            fields:
-              - name: label_ja
-                label: 項目（日本語）
-                type: string
-              - name: value_ja
-                label: 内容（日本語）
-                type: text
-              - name: label_en
-                label: 項目（英語）
-                description: 空なら日本語が出る
-                type: string
-              - name: value_en
-                label: 内容（英語）
-                description: 空なら日本語が出る
-                type: text
-          - name: photos
-            label: 写真
-            description: 表の下に，横幅いっぱいで順に並ぶ
-            type: object
-            list: true
-            fields:
-              - name: image
-                label: 画像
-                type: image
-              - name: alt_ja
-                label: 写真の説明（日本語）
-                description: 何が写っているかを1文で（画面を読み上げて使う人のため．必須）
-                type: string
-              - name: alt_en
-                label: 写真の説明（英語）
-                type: string
+            options:
+              format: markdown
