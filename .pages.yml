@@ -102,8 +102,8 @@ content:
     filename: "member-{year}{month}{day}-{hour}{minute}{second}.md"
     view:
       primary: name
-      fields: [name, group, role_ja, order]
-      sort: [group, order, name]
+      fields: [name, group, role_ja]
+      sort: [group, name]
       search: [name]
       default:
         sort: group
@@ -120,7 +120,7 @@ content:
         type: string
       - name: group
         label: グループ
-        description: どの見出しの下に並ぶか．人数は自動で数える
+        description: どの見出しの下に並ぶか（教員・スタッフ → 博士課程 → 研究生 → M2 → M1 → B4 の順）．同じグループの中は登録した順に並び，新しく追加した人は最後になる．人数は自動で数える
         type: select
         required: true
         options:
@@ -137,8 +137,6 @@ content:
               label: 修士1年（M1）
             - value: b4
               label: 学部4年（B4）
-            - value: b3
-              label: 学部3年（B3）
       - name: role_ja
         label: 役職・学年
         description: 名前の下に出る（例：教授，技術職員，D3，M2，研究生）
@@ -148,11 +146,6 @@ content:
         label: 役職・学年（英語・任意）
         description: 英語表示のときに出る（例：Professor）．M2 のように日本語と同じなら空でよい
         type: string
-      - name: order
-        label: 並び順
-        description: 同じグループの中で，小さい数字ほど前に並ぶ．同じ数字なら名前の順
-        type: number
-        default: 100
       - name: photo
         label: 写真（任意）
         description: images/members/ のフォルダにアップロードする．正方形に近い写真がきれいに出る

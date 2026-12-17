@@ -2,7 +2,6 @@
 name: "出永 貴之"
 group: b4
 role_ja: "B4"
-order: 1
 profile:
   items:
     - label_ja: "研究テーマ"

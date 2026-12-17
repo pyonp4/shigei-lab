@@ -2,7 +2,6 @@
 name: "川崎 はな"
 group: m2
 role_ja: "M2"
-order: 2
 profile:
   items:
     - label_ja: "研究テーマ"

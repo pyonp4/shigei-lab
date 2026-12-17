@@ -2,7 +2,6 @@
 name: "江藤 遥香"
 group: m2
 role_ja: "M2"
-order: 1
 profile:
   items:
     - label_ja: "研究テーマ"

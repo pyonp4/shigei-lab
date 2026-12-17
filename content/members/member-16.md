@@ -2,7 +2,6 @@
 name: "黒木 勘太郎"
 group: b4
 role_ja: "B4"
-order: 4
 profile:
   items:
     - label_ja: "研究テーマ"

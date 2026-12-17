@@ -24,7 +24,6 @@ const GROUPS = {
   m2: { ja: "修士2年（M2）", en: "Master’s 2nd Year (M2)" },
   m1: { ja: "修士1年（M1）", en: "Master’s 1st Year (M1)" },
   b4: { ja: "学部4年（B4）", en: "Undergraduate 4th Year (B4)" },
-  b3: { ja: "学部3年（B3）", en: "Undergraduate 3rd Year (B3)" },
 };
 
 const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
@@ -56,13 +55,13 @@ for (const file of readdirSync(SRC).filter((f) => f.endsWith(".md")).sort()) {
   }
 
   const member = {
+    file,
     id: file.replace(/\.md$/, "").replace(/[^\w-]/g, "-"),
     name: str(d.name),
     name_en: str(d.name_en),
     group: str(d.group),
     role_ja: toSitePunctuation(str(d.role_ja)),
     role_en: str(d.role_en),
-    order: Number.isFinite(Number(d.order)) && str(d.order) !== "" ? Number(d.order) : 100,
     photo: str(d.photo).replace(/^\/+/, "").replace(/^docs\//, ""),
     items: [],
     links: [],
@@ -116,13 +115,11 @@ if (errors.length) {
   process.exit(1);
 }
 
-// グループごとに，並び順（order）の小さい順．同じなら名前の順
+// グループごとに，登録した順（ファイル名の順．Pages CMS で追加した人はファイル名に作った日時が入るので，そのグループの最後に並ぶ）
 const byGroup = {};
 Object.keys(GROUPS).forEach((g) => (byGroup[g] = []));
 members.forEach((mb) => byGroup[mb.group].push(mb));
-Object.values(byGroup).forEach((list) =>
-  list.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "ja"))
-);
+Object.values(byGroup).forEach((list) => list.sort((a, b) => a.file.localeCompare(b.file)));
 
 const indent = (html, n) =>
   html

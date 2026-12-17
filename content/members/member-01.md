@@ -4,7 +4,6 @@ name_en: "SHIGEI Noritaka"
 group: faculty
 role_ja: "教授"
 role_en: "Professor"
-order: 1
 profile:
   items:
     - label_ja: "所属"
