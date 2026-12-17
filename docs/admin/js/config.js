@@ -1,7 +1,7 @@
 // 編集画面の設定
 export const CONFIG = {
   // ログインを仲立ちする Cloudflare Worker の場所（auth-worker/README.md の手順で作ったもの）
-  authUrl: "https://shigei-lab-auth.example.workers.dev",
+  authUrl: "https://shigei-lab-auth.shigei-pluto.workers.dev",
   owner: "pyonp4",
   repo: "shigei-lab",
   branch: "main",
