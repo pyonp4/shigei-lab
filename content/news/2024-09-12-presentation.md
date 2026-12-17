@@ -1,0 +1,6 @@
+---
+date: "2024-09-12"
+category: presentation
+title_ja: "M2長谷君が，ハイブリッドで開催されたICICIC2024において，オンラインで”CNN AND GAN BASED WEATHERING STEEL APPEARANCE EVALUATION IMPROVED BY IMAGE SIZE AND LOSS FUNCTION”を発表しました"
+title_en: "An M2 student presented “CNN AND GAN BASED WEATHERING STEEL APPEARANCE EVALUATION IMPROVED BY IMAGE SIZE AND LOSS FUNCTION” online at ICICIC2024, held in a hybrid format."
+---

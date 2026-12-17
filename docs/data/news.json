@@ -195,12 +195,6 @@
       "title_en": "The IEICE Kyushu Section Kagoshima University Student Branch held a hybrid lecture with two alumni as guest speakers."
     },
     {
-      "date": "2022-12-24",
-      "category": "presentation",
-      "title_ja": "M2山中君が，日本知能情報ファジィ学会九州支部学術講演会においてオンラインで発表を行いました",
-      "title_en": "An M2 student presented online at the Kyushu Chapter Conference of the Japan Society for Fuzzy Theory and Intelligent Informatics."
-    },
-    {
       "date": "2022-12",
       "category": "paper",
       "title_ja": "M2千々和君の論文[“Accuracy Improvement of Thermography Image Recognition for Contactless Input Device”](http://www.icicelb.org/ellb/contents/2022/12/elb-13-12-06.pdf)がICIC Express Letters, Part B: Applicationsに掲載されました",
@@ -211,6 +205,12 @@
       "category": "paper",
       "title_ja": "M1嶋崎君の論文[“Improvement of Self-Driving Model Car for Indoor Patrol Task”](http://www.ijicic.org/ijicic-180611.pdf)が，International Journal of Innovative Computing, Information and Control (IJICIC)に掲載されました",
       "title_en": "A paper by an M1 student, [“Improvement of Self-Driving Model Car for Indoor Patrol Task”](http://www.ijicic.org/ijicic-180611.pdf), was published in the International Journal of Innovative Computing, Information and Control (IJICIC)."
+    },
+    {
+      "date": "2022-12-24",
+      "category": "presentation",
+      "title_ja": "M2山中君が，日本知能情報ファジィ学会九州支部学術講演会においてオンラインで発表を行いました",
+      "title_en": "An M2 student presented online at the Kyushu Chapter Conference of the Japan Society for Fuzzy Theory and Intelligent Informatics."
     },
     {
       "date": "2022-12-08",

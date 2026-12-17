@@ -1,0 +1,12 @@
+{
+  "name": "shigei-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:news": "node scripts/build-news.mjs",
+    "check:news": "node scripts/build-news.mjs --check"
+  },
+  "devDependencies": {
+    "yaml": "2.6.1"
+  }
+}

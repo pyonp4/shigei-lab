@@ -11,7 +11,8 @@ const isEnglish = () => document.documentElement.lang === "en";
 const currentLang = () => (isEnglish() ? "en" : "ja");
 
 // ===== ニュースのデータ（docs/data/news.json） =====
-// ニュースは Pages CMS（https://app.pagescms.org/）の画面から追加・編集する（設定はリポジトリ直下の .pages.yml）
+// ニュースは Pages CMS（https://app.pagescms.org/）の「ラボニュース」から追加・編集する（設定はリポジトリ直下の .pages.yml）
+// 1件が1ファイル（content/news/*.md）で保存され，GitHub Actions が news.json にまとめ直す（news.json は直接書き換えない）
 // 1件の形：{ "date": "2026-11-04"（日が不明なら "2026-09"）, "category": "news", "title_ja": "…", "title_en": "…", "link": "詳細ページ（任意）" }
 // タイトルの中のリンクは [リンクの文字](https://…) と書く
 const NEWS_CATEGORIES = {

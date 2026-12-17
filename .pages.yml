@@ -1,54 +1,62 @@
 # Pages CMS（https://app.pagescms.org/）の設定
 # 研究室メンバーが GitHub でログインし，ブラウザのフォームからニュースを追加・編集するためのもの
-# 保存するとリポジトリにコミットされ，GitHub Pages に自動で反映される
-# 表示のしかたは docs/js/main.js（setupNewsList / setupLatestNews）を参照
+#
+# しくみ：
+#   1. Pages CMS で保存すると，content/news/ にニュース1件が1ファイルとしてコミットされる
+#   2. GitHub Actions（.github/workflows/news.yml）が全件を docs/data/news.json にまとめ直してコミットする
+#   3. サイト（docs/js/main.js）が news.json を読んで，ニュース一覧とトップの最新ニュースを表示する
 
 content:
   - name: news
-    label: ニュース
-    type: file
-    path: docs/data/news.json
-    format: json
+    label: ラボニュース
+    description: 右上のボタンで新しいニュースを追加します．行をクリックすると，その1件を編集できます．保存すると1〜2分でサイトに反映されます．
+    type: collection
+    path: content/news
+    format: yaml-frontmatter
+    # 新しく追加したときのファイル名（作成した日時．サイトの表示には関係しない）
+    filename: "{year}-{month}-{day}-{hour}{minute}{second}.md"
+    view:
+      primary: title_ja
+      fields: [date, category, title_ja]
+      sort: [date]
+      search: [title_ja, title_en]
+      default:
+        sort: date
+        order: desc
     fields:
-      - name: items
-        label: ニュース一覧
-        description: 並び順は気にしなくてよい（サイトでは日付の新しい順に並ぶ）．新しいニュースは「追加」で一番下に足す
-        type: object
-        list: true
-        fields:
-          - name: date
-            label: 日付
-            description: 2026-11-04 の形（半角）．日がわからないときは 2026-09 のように年と月だけ
-            type: string
-            required: true
-          - name: category
-            label: カテゴリー
-            type: select
-            required: true
-            default: news
-            options:
-              values:
-                - value: news
-                  label: お知らせ
-                - value: presentation
-                  label: 発表
-                - value: paper
-                  label: 論文
-                - value: award
-                  label: 受賞
-                - value: event
-                  label: イベント
-          - name: title_ja
-            label: タイトル（日本語）
-            description: 句読点は「，」「．」を使う．文中にリンクを入れるときは [リンクにする文字](https://…) と書く
-            type: text
-            required: true
-          - name: title_en
-            label: タイトル（英語）
-            description: 英語表示のときに出る．リンクの書き方は日本語と同じ
-            type: text
-            required: true
-          - name: link
-            label: 詳細ページ（任意）
-            description: タイトル全体をリンクにするときだけ，ページのファイル名（例：news-lab-intro.html）を書く
-            type: string
+      - name: date
+        label: 日付
+        description: 2026-11-04 の形（半角）．日がわからないときは 2026-09 のように年と月だけ
+        type: string
+        required: true
+      - name: category
+        label: カテゴリー
+        type: select
+        required: true
+        default: news
+        options:
+          values:
+            - value: news
+              label: お知らせ
+            - value: presentation
+              label: 発表
+            - value: paper
+              label: 論文
+            - value: award
+              label: 受賞
+            - value: event
+              label: イベント
+      - name: title_ja
+        label: タイトル（日本語）
+        description: 句読点は「，」「．」を使う．文中にリンクを入れるときは [リンクにする文字](https://…) と書く
+        type: text
+        required: true
+      - name: title_en
+        label: タイトル（英語）
+        description: 英語表示のときに出る．リンクの書き方は日本語と同じ
+        type: text
+        required: true
+      - name: link
+        label: 詳細ページ（任意）
+        description: タイトル全体をリンクにするときだけ，ページのファイル名（例：news-lab-intro.html）を書く
+        type: string
