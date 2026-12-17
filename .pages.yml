@@ -6,6 +6,11 @@
 #   2. GitHub Actions（.github/workflows/news.yml）が全件を docs/data/news.json にまとめ直してコミットする
 #   3. サイト（docs/js/main.js）が news.json を読んで，ニュース一覧とトップの最新ニュースを表示する
 
+# アップロードした画像の置き場所（input：リポジトリ内の場所，output：サイトからの場所）
+media:
+  input: docs/images/news
+  output: images/news
+
 content:
   - name: news
     label: ラボニュース
@@ -63,7 +68,52 @@ content:
         description: 英語表示のときに出る．リンクの書き方は日本語と同じ
         type: text
         required: true
-      - name: link
+      - name: detail
         label: 詳細ページ（任意）
-        description: タイトル全体をリンクにするときだけ，ページのファイル名（例：news-lab-intro.html）を書く
-        type: string
+        description: 本文・情報の表・写真のどれかを書くと，詳細ページ（news-detail.html）が自動ででき，一覧のタイトルがそのページへのリンクになる．空のままなら詳細ページは作らない
+        type: object
+        fields:
+          - name: body_ja
+            label: 本文（日本語）
+            description: 句読点は「，」「．」を使う（「、」「。」は自動で直る）
+            type: rich-text
+          - name: body_en
+            label: 本文（英語）
+            description: 空のままなら，英語表示でも日本語の本文が出る
+            type: rich-text
+          - name: info
+            label: 情報の表
+            description: 「対象」「日時」「場所」のような項目と内容の組を，1行ずつ追加する．内容の中で改行すると，表の中でも改行される．リンクは [リンクにする文字](https://…)，メールは [アドレス](mailto:アドレス) と書く
+            type: object
+            list: true
+            fields:
+              - name: label_ja
+                label: 項目（日本語）
+                type: string
+              - name: value_ja
+                label: 内容（日本語）
+                type: text
+              - name: label_en
+                label: 項目（英語）
+                description: 空なら日本語が出る
+                type: string
+              - name: value_en
+                label: 内容（英語）
+                description: 空なら日本語が出る
+                type: text
+          - name: photos
+            label: 写真
+            description: 表の下に，横幅いっぱいで順に並ぶ
+            type: object
+            list: true
+            fields:
+              - name: image
+                label: 画像
+                type: image
+              - name: alt_ja
+                label: 写真の説明（日本語）
+                description: 何が写っているかを1文で（画面を読み上げて使う人のため．必須）
+                type: string
+              - name: alt_en
+                label: 写真の説明（英語）
+                type: string

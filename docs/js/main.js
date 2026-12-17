@@ -2,6 +2,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupLanguage();
   setupNewsList(); // ニュース一覧：JSON を読み込んで作ってから、ページ送りを付ける
   setupLatestNews();
+  setupNewsDetail();
   setupFontSize();
   setupMenu();
   setupDialogs();
@@ -26,7 +27,7 @@ const NEWS_CATEGORIES = {
 const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-// リンク先に使えるのは http(s):// と、サイト内のファイル名（news-lab-intro.html など）だけ
+// リンク先に使えるのは http(s):// と、サイト内のファイル名（news-detail.html?id=… など）だけ
 const isSafeUrl = (url) => /^https?:\/\//i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url);
 
 // [文字](URL) をリンクにする。http から始まる URL は新しいタブで開く外部リンクにする
@@ -37,6 +38,9 @@ const formatNewsTitle = (text) =>
       ? `<a class="ext-link" href="${url}" target="_blank" rel="noopener">${label}</a>`
       : `<a href="${url}">${label}</a>`;
   });
+
+// タイトル全体をリンクにするときや見出しに使うときは，文中のリンク [文字](URL) を文字だけにする
+const plainTitle = (text) => String(text).replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1");
 
 // サイトの文章のルールに合わせ、日本語の「、」「。」を「，」「．」にそろえる
 const toSitePunctuation = (text) => String(text).replace(/、/g, "，").replace(/。/g, "．");
@@ -60,8 +64,10 @@ function newsItemElement(item) {
   const cat = NEWS_CATEGORIES[item.category] || NEWS_CATEGORIES.news;
   const ja = formatNewsTitle(toSitePunctuation(item.title_ja));
   const en = formatNewsTitle(item.title_en || item.title_ja);
-  const title = item.link && isSafeUrl(item.link)
-    ?`<p class="news-title"><a href="${escapeHtml(item.link)}" data-en="${escapeHtml(en)}">${ja}</a></p>`
+  // 詳細ページがあるニュースは，タイトル全体を詳細ページ（news-detail.html?id=…）へのリンクにする
+  const link = item.detail ? `news-detail.html?id=${encodeURIComponent(item.id)}` : item.link;
+  const title = link && isSafeUrl(link)
+    ? `<p class="news-title"><a href="${escapeHtml(link)}" data-en="${escapeHtml(escapeHtml(plainTitle(item.title_en || item.title_ja)))}">${escapeHtml(plainTitle(toSitePunctuation(item.title_ja)))}</a></p>`
     : `<p class="news-title" data-en="${escapeHtml(en)}">${ja}</p>`;
 
   const li = document.createElement("li");
@@ -110,6 +116,11 @@ function setupLanguage() {
       if (el.dataset.ja === undefined) el.dataset.ja = el.innerHTML;
       el.innerHTML = lang === "en" ? el.dataset.en : el.dataset.ja;
     });
+    // 画像の説明（alt）は data-alt-en に英語を書く
+    document.querySelectorAll("img[data-alt-en]").forEach((img) => {
+      if (img.dataset.altJa === undefined) img.dataset.altJa = img.alt;
+      img.alt = lang === "en" ? img.dataset.altEn : img.dataset.altJa;
+    });
     document.documentElement.lang = lang;
     buttons.forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.lang === lang));
@@ -137,6 +148,73 @@ function setupLanguage() {
       }
     });
   });
+}
+
+// ニュースの詳細ページ：news-detail.html?id=2026-11-04-news の id のニュースを data/news.json から探して表示する
+// 本文・情報の表の HTML は，scripts/build-news.mjs が使ってよいタグだけに整えてから news.json に入れている
+function setupNewsDetail() {
+  const article = document.querySelector("[data-news-detail]");
+  if (!article) return;
+  const id = new URLSearchParams(location.search).get("id") || "";
+  const $ = (name) => document.querySelector(`[data-news="${name}"]`);
+
+  const showNotFound = () => {
+    $("title").textContent = "ニュースが見つかりません";
+    $("title").dataset.en = "News not found";
+    $("crumb").textContent = "ニュースが見つかりません";
+    $("crumb").dataset.en = "News not found";
+    $("meta").hidden = true;
+    [$("title"), $("crumb")].forEach((el) => delete el.dataset.ja);
+    article.innerHTML = `<p data-en="This news item may have been deleted, or the link may be wrong.">このニュースは削除されたか，リンクが間違っている可能性があります．</p>`;
+    applyLanguage(currentLang());
+  };
+
+  loadNews(article.dataset.newsDetail)
+    .then((items) => {
+      const item = items.find((x) => x.id === id && x.detail);
+      if (!item) return showNotFound();
+      const d = item.detail;
+      const cat = NEWS_CATEGORIES[item.category] || NEWS_CATEGORIES.news;
+      const ja = plainTitle(toSitePunctuation(item.title_ja));
+      const en = plainTitle(item.title_en || item.title_ja);
+
+      $("title").textContent = ja;
+      $("title").dataset.en = escapeHtml(en);
+      $("crumb").textContent = ja;
+      $("crumb").dataset.en = escapeHtml(en);
+      $("date").setAttribute("datetime", item.date);
+      $("date").textContent = item.date.replace(/-/g, ".");
+      $("cat").textContent = cat.ja;
+      $("cat").dataset.en = cat.en;
+
+      const docTitle = document.querySelector("title");
+      docTitle.textContent = `${ja} | ニュース | 重井研究室`;
+      docTitle.dataset.en = escapeHtml(`${en} | News | Shigei Lab`);
+      // 言語切り替えが覚えている日本語（「読み込み中…」など）を捨て，入れ直した日本語を覚え直させる
+      [$("title"), $("crumb"), $("cat"), docTitle].forEach((el) => delete el.dataset.ja);
+
+      let html = "";
+      if (d.body_ja) {
+        html += `<div class="news-body" data-en="${escapeHtml(d.body_en || d.body_ja)}">${d.body_ja}</div>`;
+      }
+      if (d.info && d.info.length) {
+        html += `<table class="info-table">${d.info
+          .map(
+            (r) =>
+              `<tr><th scope="row" data-en="${escapeHtml(r.label_en)}">${r.label_ja}</th>` +
+              `<td data-en="${escapeHtml(r.value_en)}">${r.value_ja}</td></tr>`
+          )
+          .join("")}</table>`;
+      }
+      (d.photos || []).forEach((p) => {
+        html +=
+          `<figure><img src="${escapeHtml(p.src)}" width="${Number(p.width) || ""}" height="${Number(p.height) || ""}" ` +
+          `alt="${escapeHtml(p.alt_ja)}" data-alt-en="${escapeHtml(p.alt_en || p.alt_ja)}" loading="lazy"></figure>`;
+      });
+      article.innerHTML = html;
+      applyLanguage(currentLang());
+    })
+    .catch(showNotFound);
 }
 
 // トップのニュース：<ul class="news-list" data-latest="7" data-src="data/news.json"> に、
