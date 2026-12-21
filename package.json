@@ -11,7 +11,8 @@
     "build:careers": "node scripts/build-careers.mjs",
     "check:careers": "node scripts/build-careers.mjs --check",
     "build:events": "node scripts/build-events.mjs",
-    "check:events": "node scripts/build-events.mjs --check"
+    "check:events": "node scripts/build-events.mjs --check",
+    "check:research": "node scripts/build-research.mjs --check"
   },
   "devDependencies": {
     "cheerio": "1.0.0",
