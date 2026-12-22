@@ -15,10 +15,14 @@
     "check:research": "node scripts/build-research.mjs --check"
   },
   "devDependencies": {
-    "cheerio": "1.0.0",
-    "image-size": "1.1.1",
-    "marked": "12.0.2",
-    "sanitize-html": "2.13.1",
-    "yaml": "2.6.1"
+    "cheerio": "1.2.0",
+    "image-size": "2.4.0",
+    "marked": "18.4.2",
+    "sanitize-html": "2.19.0",
+    "yaml": "2.9.1"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "parse5": "8.1.1"
   }
 }

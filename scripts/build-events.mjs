@@ -43,7 +43,7 @@ const photo = (raw, where, sizes, plain) => {
   if (!(size in sizes)) return errors.push(`${where}：写真の大きさ（${size}）がわかりません`), null;
   let dim;
   try {
-    dim = sizeOf(join(SITE, src));
+    dim = sizeOf(readFileSync(join(SITE, src)));
   } catch {
     return errors.push(`${where}：写真（${src}）を読み取れません`), null;
   }
