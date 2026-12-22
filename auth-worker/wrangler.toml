@@ -1,0 +1,11 @@
+# 手元のパソコンで worker.js を試すときだけ使う設定（npx wrangler dev）．README の「手元で試す」を参照
+# 本番の Worker（shigei-lab-auth）には，README の手順どおり Cloudflare の画面から反映する．
+# 間違えて wrangler deploy しても本番を上書きしないよう，名前を変えてある
+name = "shigei-lab-auth-local"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# お問い合わせの保管庫．手元では仮のもの（.wrangler/ の中）になり，本番の KV にはつながらない
+[[kv_namespaces]]
+binding = "MESSAGES"
+id = "local-messages"

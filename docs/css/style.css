@@ -2998,6 +2998,17 @@ main .container {
   font-size: 0.9em;
 }
 
+/* ロボット対策（Turnstile）の確認欄．読み込む前から高さを取っておき，表示されたときにずれないようにする
+   幅は Turnstile の size: "flexible"（300px 以上で欄の幅に合わせる）にまかせる */
+.form-captcha {
+  min-height: 65px;
+  max-width: 100%;
+}
+
+.form-captcha[hidden] {
+  display: none;
+}
+
 .form-field [aria-invalid="true"] {
   border: 2px solid #b3261e;
 }

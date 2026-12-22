@@ -81,6 +81,79 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
 
 無料枠は，書き込みが1日1000回まで（お問い合わせ1件で2回使う）．送られた内容には名前とメールアドレスが入るので，返信し終えて要らなくなったものは編集画面で削除する．
 
+### 7. お問い合わせフォームのロボット対策（Cloudflare Turnstile．無料）
+フォームに「ロボットではないこと」の確認欄を出し，合格したものだけを受け付ける．確認欄は，ふつうの人にはほとんど何もさせずに済む「マネージド（Managed）」にする．
+**この設定が済むまで，フォームからは送れない**（Worker が「準備がまだです」と断り，サイトにはメールアドレスへの案内が出る）．
+
+1. Cloudflare の左のメニュー「Turnstile」→「ウィジェットを追加（Add widget）」
+   - ウィジェット名：`shigei-lab-contact`
+   - ホスト名：`pyonp4.github.io`（パスの `/shigei-lab/` は付けない）
+   - ウィジェットモード：マネージド（Managed）
+   - 事前クリアランス（Pre-clearance）：なし
+2. 表示された2つの鍵を控える
+   - サイトキー（Site key）：公開してよい値．`docs/contact.html` の `<form id="contact-form">` の `data-sitekey` に書く
+   - シークレットキー（Secret key）：**公開しない**．サイトやリポジトリには書かない
+3. **先にサイトを反映する**（`data-sitekey` を書いた `docs/contact.html` と `docs/js/main.js` を `main` に入れ，GitHub Pages に出るのを待つ）
+   - 古い Worker は確認欄の結果を見ないので，この間もフォームから送れる
+   - 逆の順番にすると，サイトが反映されるまでフォームから送れなくなる
+4. Worker の「設定」→「変数とシークレット」に次を追加して「デプロイ」
+
+| 名前 | 種類 | 値 |
+|---|---|---|
+| `TURNSTILE_SECRET_KEY` | **シークレット（Secret）** | 7-2 の Secret key |
+| `TURNSTILE_HOSTNAMES` | テキスト | （なくてもよい）フォームを置いてよいホスト名（カンマ区切り）．入れないときは `pyonp4.github.io` |
+
+5. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
+6. 公開サイトのお問い合わせページから1件送り，編集画面の「お問い合わせ」に届くことを確かめる
+
+`TURNSTILE_ALLOW_TEST_KEYS` は手元で試すときだけのもの．**本番の Worker には入れない**（入れると，誰でも手に入るテスト用の鍵で確認を通れてしまう）．
+
+#### サイトの場所が変わったとき
+リポジトリを研究室の Organization に移したときや，独自ドメインにしたときは，次の3つに新しいホスト名を足す．
+- Turnstile のウィジェットの「ホスト名の管理（Hostname Management）」
+- Worker の `TURNSTILE_HOSTNAMES`
+- Worker の `ALLOWED_RETURN`（お問い合わせも，ここに書いたサイトのページからだけ受け付ける）
+
+## 手元で試す（お問い合わせフォーム）
+自分のパソコンの中で Worker を動かし，フォームから送ってみる．Cloudflare へのログインは要らない．保管庫も手元の仮のもの（`auth-worker/.wrangler/`）になり，本番のお問い合わせには入らない．確認欄には Cloudflare 公式のテスト用の鍵を使う．
+
+1. `auth-worker/.dev.vars.example` を同じ場所に `.dev.vars` という名前でコピーする（Git には入らない）
+2. ターミナルを2つ開き，それぞれで動かす
+
+```
+# 1つ目：サイトを表示する（リポジトリの一番上で）
+python3 -m http.server 8765
+
+# 2つ目：Worker を動かす（http://localhost:8787 で待つ）
+cd auth-worker
+npx wrangler dev
+```
+
+3. ブラウザで次を開き，フォームから送る．`?endpoint=` で送り先を手元の Worker にする
+
+```
+http://localhost:8765/docs/contact.html?endpoint=http://localhost:8787/contact
+```
+
+- `localhost`（または `127.0.0.1`）で開いたときは，確認欄が自動でテスト用の鍵になる（欄に「テスト専用です」と出る）
+- `?endpoint=` と下の `?turnstile=` は手元で開いたときだけ効く．公開サイトでは無視する（よそのリンクから送り先を変えられないようにするため）
+- 失敗するときを試すには，次のように変える
+
+| 試したいこと | 変えるところ |
+|---|---|
+| 確認欄が不合格になる | URL に `&turnstile=fail` を付ける |
+| 確認欄でチェックボックスを押させる | URL に `&turnstile=interactive` を付ける |
+| Worker で認証が通らない | `.dev.vars` の `TURNSTILE_SECRET_KEY` を `2x0000000000000000000000000000000AA` にして `npx wrangler dev` をやり直す |
+| トークンが使用済み | 同じく `3x0000000000000000000000000000000AA` にする |
+
+続けて送ると「1分ほどたってから」と断られる（同じところからは1分に1回まで）．
+
+Worker の受け付けの決まりは，自動のテストでも確かめられる（Node.js があればよい）．
+
+```
+node --test auth-worker/worker.test.mjs
+```
+
 ## 編集できる人を増やす
 GitHub のリポジトリの「Settings」→「Collaborators」で，研究室メンバーの GitHub アカウントを招待する．招待されていない人はログインできても保存できない（編集画面に「権限がありません」と出る）．
 
@@ -91,6 +164,10 @@ GitHub のリポジトリの「Settings」→「Collaborators」で，研究室�
 - アクセス解析に「Cloudflare からアクセス数を読めませんでした（…）」と出る：（…）の中に Cloudflare からの理由が出る．`CF_ACCOUNT_ID` と，API トークンの権限が「Account Analytics：Read」になっているか確かめる
 - アクセス解析の数字が 0 のまま：サイトのページに 5-6 のタグが入っているか，`CF_SITE_TAG` の値が合っているか確かめる（迷ったら `CF_SITE_TAG` を消す）
 - 編集画面の「お問い合わせ」に「準備がまだです」と出る：Worker のバインディングの変数名が `MESSAGES`（大文字）になっているか，貼り替えた後に「デプロイ」したか確かめる
+- フォームで送ると「送信できませんでした」と出る：Worker に `TURNSTILE_SECRET_KEY` が入っているか，値が Turnstile のウィジェットの Secret key と合っているか確かめる（違うと Cloudflare に確かめられず，受け付けない）
+- フォームで送ると「ロボットではないことの確認ができませんでした」と何度も出る：ウィジェットのホスト名と `TURNSTILE_HOSTNAMES` に，サイトのホスト名（`pyonp4.github.io`）が入っているか確かめる．`docs/contact.html` の `data-sitekey` が，`TURNSTILE_SECRET_KEY` と同じウィジェットのものかも確かめる
+- フォームに「確認を読み込めませんでした」と出る：見ている人のブラウザや通信が `challenges.cloudflare.com` を止めている．メールでの問い合わせを案内しているので，そのままでよい
+- Turnstile の Secret key が漏れたとき：ウィジェットの設定画面で Secret key を作り直し，`TURNSTILE_SECRET_KEY` を入れ替える
 - Client secret をなくした・漏れたとき：OAuth App の画面で新しい secret を作り，`GITHUB_CLIENT_SECRET` を入れ替えて，古い secret を削除する
 
 ## 安全のための決まり
@@ -98,4 +175,6 @@ GitHub のリポジトリの「Settings」→「Collaborators」で，研究室�
 - 合言葉は URL の `#` の後ろで渡すので，サーバーの記録に残らない
 - 戻り先は `ALLOWED_RETURN` の場所だけに限る．ログインの途中で別の画面から始まったものは受け付けない
 - お問い合わせ（`/messages`）も，リポジトリに保存できる人の合言葉を持っているときだけ読める．フォームからの受け付け（`/contact`）は，`ALLOWED_RETURN` と同じサイトのページからだけ受け付け，同じところから1分に1回までにする
+- お問い合わせは，入力の形（文字の種類・長さ・メールアドレス）と，Turnstile の確認の結果（本物か，期限内で未使用か，許可したホスト名のお問い合わせフォームで作られたものか）を確かめてから保管庫に入れる．どれかが合わないもの，Cloudflare に確かめられないものは，保管庫に何も書かずに断る
+- Turnstile の Secret key は Worker の Secret にだけ置く．サイトに書くのは公開してよいサイトキーだけ
 - アクセス数（`/stats`）は，リポジトリに保存できる人の合言葉を持っているときだけ返す．Cloudflare の API トークンは Worker の中にだけ置き，編集画面には渡さない

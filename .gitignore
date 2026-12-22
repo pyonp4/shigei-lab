@@ -1,1 +1,4 @@
 node_modules/
+# Worker を手元で試すときの設定と保管庫（auth-worker/README.md の「手元で試す」）
+.dev.vars
+.wrangler/
