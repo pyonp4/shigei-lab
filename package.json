@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm run build:news && npm run build:members && npm run build:careers && npm run build:events",
+    "build": "npm run build:news && npm run build:members && npm run build:careers && npm run build:events && npm run build:research",
     "build:news": "node scripts/build-news.mjs",
     "check:news": "node scripts/build-news.mjs --check",
     "build:members": "node scripts/build-members.mjs",
@@ -12,6 +12,7 @@
     "check:careers": "node scripts/build-careers.mjs --check",
     "build:events": "node scripts/build-events.mjs",
     "check:events": "node scripts/build-events.mjs --check",
+    "build:research": "node scripts/build-research.mjs",
     "check:research": "node scripts/build-research.mjs --check"
   },
   "devDependencies": {
