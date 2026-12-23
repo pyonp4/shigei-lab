@@ -129,29 +129,30 @@ cd auth-worker
 npx wrangler dev
 ```
 
-3. ブラウザで次を開き，フォームから送る．`?endpoint=` で送り先を手元の Worker にする
+3. ブラウザで次を開き，フォームから送る．手元で開いたときは，既定で同じホストのポート8787の Worker に送る
 
 ```
-http://localhost:8765/docs/contact.html?endpoint=http://localhost:8787/contact
+http://localhost:8765/docs/contact.html
 ```
 
 - `localhost`（または `127.0.0.1`）で開いたときは，確認欄が自動でテスト用の鍵になる（欄に「テスト専用です」と出る）
+- Worker のポートなどが異なる場合は，`?endpoint=http://localhost:8787/contact` のように送り先を指定できる．`127.0.0.1` で開く場合は，`.dev.vars` の `ALLOWED_RETURN` のホスト名も合わせる
 - `?endpoint=` と下の `?turnstile=` は手元で開いたときだけ効く．公開サイトでは無視する（よそのリンクから送り先を変えられないようにするため）
 - 失敗するときを試すには，次のように変える
 
 | 試したいこと | 変えるところ |
 |---|---|
-| 確認欄が不合格になる | URL に `&turnstile=fail` を付ける |
-| 確認欄でチェックボックスを押させる | URL に `&turnstile=interactive` を付ける |
+| 確認欄が不合格になる | URL に `?turnstile=fail` を付ける |
+| 確認欄でチェックボックスを押させる | URL に `?turnstile=interactive` を付ける |
 | Worker で認証が通らない | `.dev.vars` の `TURNSTILE_SECRET_KEY` を `2x0000000000000000000000000000000AA` にして `npx wrangler dev` をやり直す |
 | トークンが使用済み | 同じく `3x0000000000000000000000000000000AA` にする |
 
 続けて送ると「1分ほどたってから」と断られる（同じところからは1分に1回まで）．
 
-Worker の受け付けの決まりは，自動のテストでも確かめられる（Node.js があればよい）．
+Worker の受け付けの決まりとフォームの送信処理は，自動のテストでも確かめられる（リポジトリの一番上で実行する．Node.js があればよい）．
 
 ```
-node --test auth-worker/worker.test.mjs
+node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 ```
 
 ## 編集できる人を増やす

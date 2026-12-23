@@ -487,6 +487,7 @@ function setupContactForm() {
   const fieldset = form.querySelector("fieldset");
   const button = form.querySelector("button[type=submit]");
   const status = document.getElementById("cf-status");
+  const captchaStatus = document.getElementById("cf-captcha-status");
   const shownAt = Date.now();
   const t = (ja, en) => (isEnglish() ? en : ja);
   const FIELDS = [
@@ -497,18 +498,16 @@ function setupContactForm() {
   ];
   const MAIL_HINT = ["上のメールアドレスへお送りください．", "send it to the email address above."];
 
-  // 手元（localhost）で開いたときだけ，?endpoint= で送り先を，?turnstile= で Turnstile のテスト用キーを選べる
+  // 手元（localhost）では手元の Worker に送る．?endpoint= で送り先を，?turnstile= でテスト用キーを選べる
   // 公開サイトでは無視する（よそのページのリンクから送り先を変えられないようにするため）
   const params = new URLSearchParams(location.search);
   const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
-  const endpoint = (isLocal && params.get("endpoint")) || form.dataset.endpoint;
+  const endpoint = isLocal ? params.get("endpoint") || `http://${location.hostname}:8787/contact` : form.dataset.endpoint;
   const sitekey = isLocal ? TURNSTILE_TEST_KEYS[params.get("turnstile")] || TURNSTILE_TEST_KEYS.pass : form.dataset.sitekey;
 
-  let captchaNotice = false; // 今出ている知らせが，確認欄の困りごとかどうか
   const setStatus = (text, kind) => {
     status.textContent = text;
     status.className = `form-status${kind ? ` is-${kind}` : ""}`;
-    captchaNotice = false;
   };
   const clearError = (input) => {
     input.removeAttribute("aria-invalid");
@@ -535,16 +534,14 @@ function setupContactForm() {
   const captcha = setupTurnstile(document.getElementById("cf-captcha"), sitekey, (trouble) => {
     if (trouble) {
       const [ja, en] = CAPTCHA_TROUBLE[trouble];
-      setStatus(t(ja + MAIL_HINT[0], en + MAIL_HINT[1]), "error");
-      captchaNotice = true;
-    } else if (captchaNotice) {
-      setStatus("");
+      captchaStatus.textContent = t(ja + MAIL_HINT[0], en + MAIL_HINT[1]);
+    } else {
+      captchaStatus.textContent = "";
     }
   });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    setStatus("");
     // 書いていない欄を，その欄のすぐ下に知らせる
     let first = null;
     for (const [name, ja, en] of FIELDS) {
@@ -564,7 +561,8 @@ function setupContactForm() {
       const [ja, en] = captcha.broken()
         ? CAPTCHA_TROUBLE.load
         : ["ロボットではないことの確認が終わっていません．送信ボタンの上の確認が済んでから，もう一度押してください．うまくいかないときは，", "Verification is not complete yet. Please wait for the check above the Send button, then press Send again. If it does not work, "];
-      return setStatus(t(ja + MAIL_HINT[0], en + MAIL_HINT[1]), "error");
+      captchaStatus.textContent = t(ja + MAIL_HINT[0], en + MAIL_HINT[1]);
+      return;
     }
 
     const body = Object.fromEntries(["name", "email", "subject", "message", "website"].map((k) => [k, form.elements[k].value.trim()]));
@@ -572,14 +570,13 @@ function setupContactForm() {
     body.lang = currentLang();
     body.page = location.pathname;
     body.token = token;
+    setStatus("");
     fieldset.disabled = true;
     const label = button.innerHTML;
     button.textContent = t("送信しています…", "Sending…");
     try {
       const res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
-      // トークンは1回しか使えないので，結果にかかわらず確認をやり直す（失敗したときも，書いた内容はそのまま残す）
-      captcha.reset();
       if (res.ok) {
         form.reset();
         setStatus(t("送信しました．お問い合わせありがとうございます．内容を確かめて，入力されたメールアドレスに返信します．\n※数日かかることがあります", "Your message has been sent. Thank you. We will reply to the email address you entered.\n* It may take a few days."), "ok");
@@ -606,6 +603,8 @@ function setupContactForm() {
     } finally {
       fieldset.disabled = false;
       button.innerHTML = label;
+      // 通信が切れた場合もトークンが使われている可能性があるので，毎回確認をやり直す
+      captcha.reset();
     }
   });
 }
@@ -687,7 +686,13 @@ function setupTurnstile(box, sitekey, onTrouble) {
     broken: () => broken,
     reset: () => {
       clear();
-      if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId);
+      if (window.turnstile && widgetId !== null) {
+        try {
+          window.turnstile.reset(widgetId);
+        } catch {
+          onTrouble("error");
+        }
+      }
     },
   };
 }
