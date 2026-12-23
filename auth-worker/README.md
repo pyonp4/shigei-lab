@@ -7,6 +7,32 @@ GitHub のログインでは，最後に「秘密の鍵（Client secret）」を
 - プログラム：`worker.js`（1つのファイルだけ）
 - 費用：無料（Workers の無料枠は1日10万回まで．ログインは1日に数回）
 
+## GitHub Actions からデプロイする
+
+すでに作成した Worker（`shigei-lab-auth`）のコードを GitHub から更新できる．公開リポジトリの標準ランナーを使うため，GitHub Actions も無料で利用できる．
+
+### デプロイ用の鍵を登録する（1回だけ）
+
+1. Cloudflare のアカウントの API トークン画面から，デプロイ専用の API トークンを新しく作る．対象は `shigei-lab-auth`，権限は Workers の `Editor`（旧権限の場合は対象アカウントの `Workers Scripts: Edit`）とする．アクセス解析用の `CF_API_TOKEN` とは別の鍵を使う．
+2. GitHub の [Settings → Environments](https://github.com/pyonp4/shigei-lab/settings/environments) で `cloudflare-production` を開く．なければ作成し，Deployment branches and tags を `Selected branches and tags` にして，ブランチ `main` のみ許可する．
+3. Environment secrets に次の2つを登録する．
+
+   | 名前 | 値 |
+   |---|---|
+   | `CLOUDFLARE_ACCOUNT_ID` | Worker のある Cloudflare アカウントの ID |
+   | `CLOUDFLARE_API_TOKEN` | 1 で作ったデプロイ専用の API トークン |
+
+### コードの更新方法
+
+1. `auth-worker/worker.js` の変更を PR にして，確認後に `main` にマージする．
+2. GitHub の [Actions](https://github.com/pyonp4/shigei-lab/actions) で「Cloudflare Worker のデプロイ」を開く．
+3. 「Run workflow」でブランチ `main` を選んで実行する．
+4. Actions で成功（緑のチェック）を確認する．
+
+ワークフローは手動実行したときだけ動く．Cloudflare API の [バージョン更新機能](https://developers.cloudflare.com/api/workers/versions/latest/methods/edit/) を使い，ログイン用の秘密情報，アクセス解析の設定，お問い合わせ用の KV などの既存設定を引き継いでコードを更新する．
+
+最新バージョンが公開中のバージョンと異なる場合や，複数バージョンにアクセスを振り分けている場合はデプロイを中止する．エラーが出たら Cloudflare の Deployments 画面から公開中のバージョンと最新バージョンを確認する．更新後に問題が起きた場合も，Deployments 画面から以前のバージョンに戻せる．
+
 ## 最初の設定（1回だけ）
 
 ### 1. Cloudflare に Worker を作る
@@ -59,7 +85,7 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
 | `CF_API_TOKEN` | **シークレット（Secret）** | 5-2 の API トークン |
 | `CF_SITE_TAG` | テキスト | （なくてもよい）Web Analytics のサイトの Site tag．入れないときは `pyonp4.github.io` へのアクセスを数える |
 
-5. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
+5. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で最新の `worker.js` を公開する（Actions を設定する前は，Worker の「コードを編集」で貼り替えて「デプロイ」する）
 6. 5-1 の `token` を，サイトの各ページの `</body>` の前に入れる（`docs/*.html`．編集画面 `docs/admin/` には入れない）
 
 ```html
@@ -77,7 +103,7 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
    - 変数名（Variable name）：`MESSAGES`
    - KV 名前空間：6-1 で作った `shigei-lab-messages`
    - 「デプロイ（Deploy）」
-3. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
+3. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で最新の `worker.js` を公開する（Actions を設定する前は，Worker の「コードを編集」で貼り替えて「デプロイ」する）
 
 無料枠は，書き込みが1日1000回まで（お問い合わせ1件で2回使う）．送られた内容には名前とメールアドレスが入るので，返信し終えて要らなくなったものは編集画面で削除する．
 
