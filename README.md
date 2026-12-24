@@ -49,3 +49,43 @@
 
 - [Lucian UX/UI Prompt 紹介ページ](https://lucianlabs.dev/uxui-prompt/introducing/) — lucianLabs が無料（MITライセンス）で公開している UI 部品集。プロンプトをコピーして AI コーディングツールに貼ると組み込める
 - [Lucian UI 部品カタログ（日本語一覧）](https://claude.ai/artifact/SJ5YKVdFaD31XWiqHfMCb5?sk=jJyLxiiQ4D52-_0CrJye0g) — 上記の部品400点を、動くプレビュー・日本語名・分類・検索つきで一覧にしたもの
+
+## E2E テスト（Playwright）
+
+サイトをブラウザ（Chromium）で実際に開いて操作し，表示や操作が壊れていないかを自動で確かめるテストです．パソコンの画面（幅1280px）とスマホの画面（幅375px）の2通りで動かします．テストは `tests/e2e/` にあり，PR を作ったときや `main` が更新されたときにも GitHub Actions（`.github/workflows/e2e.yml`）で自動で動きます．
+
+### 準備（最初の1回）
+
+1. Node.js 22（22.x）と Python 3 を入れる．
+2. リポジトリの一番上で次を実行する．
+   ```
+   npm ci
+   npx playwright install chromium
+   ```
+   （Linux で必要な部品も入れるときは `npx playwright install --with-deps chromium`）
+
+### 実行する
+
+```
+npm run test:e2e
+```
+
+- 最初に `npm run build` が動き，`content/` からサイトのファイル（`docs/data/news.json`，`docs/members.html` など）を作り直してからテストします．そのため，手元のこれらのファイルが書き換わることがあります．内容の変更でなければ（改行コードだけの違いなど）コミットせず，`git checkout -- docs` などで元に戻してください．
+- テスト用のサーバー（`tests/e2e/serve.py`）は自動で起動・終了します．使うポートは 8765 です．ほかのポートにしたいときは `E2E_PORT=8773 npm run test:e2e` のように指定します．
+- 1つのファイルだけ動かす：`npx playwright test tests/e2e/news.spec.js`（ビルドは済んでいるものとして動きます）
+- 画面を見ながら動かす：`npx playwright test --headed` や `npx playwright test --ui`
+- テストは本物の GitHub・お問い合わせの Worker・Cloudflare・Google などには通信しません（`tests/e2e/fixtures.js` で止め，必要な返事はテストの中で作ります）．パスワードや秘密の情報も使いません．
+
+### 失敗したとき
+
+- 画面に，どのテストのどの確認で失敗したかが出ます．
+- `npx playwright show-report` で結果のページ（`playwright-report/`）が開き，失敗した時点の画面の写真と，操作の記録（トレース）を見られます．
+- GitHub Actions で失敗したときは，その実行のページの下にある Artifacts（`playwright-report`）をダウンロードして開きます（7日間残ります）．
+- `playwright-report/` と `test-results/` は自動で作られるもので，コミットしません（`.gitignore` 済み）．
+
+### テストを足す
+
+- 機能ごとに `tests/e2e/〇〇.spec.js` を作ります．最初の行で `import { test, expect } from "./fixtures.js";` とすると，外への通信を止める準備と，読み込みエラーの確認が自動で付きます．
+- ボタンや入力欄は，画面に出ている名前（`getByRole`・`getByLabel` など）で探します．決まった時間待つ代わりに `await expect(…).toBeVisible()` などで待ちます．
+- ニュースの件数や最新の題名のように，ふだんの更新で変わるものは決め打ちにせず，`content/` や `docs/data/news.json` から期待する値を作ります．
+- いつテストを足すかの決まりは [AGENTS.md](AGENTS.md) にあります．

@@ -13,9 +13,11 @@
     "build:events": "node scripts/build-events.mjs",
     "check:events": "node scripts/build-events.mjs --check",
     "build:research": "node scripts/build-research.mjs",
-    "check:research": "node scripts/build-research.mjs --check"
+    "check:research": "node scripts/build-research.mjs --check",
+    "test:e2e": "npm run build && playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "cheerio": "1.2.0",
     "image-size": "2.4.0",
     "marked": "18.4.2",
