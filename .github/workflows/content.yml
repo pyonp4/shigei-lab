@@ -3,7 +3,7 @@
 #   メンバー    ：content/members/*.md と members-order.yml → docs/members.html の自動で作る部分（scripts/build-members.mjs）
 #   就職先      ：content/careers.yml → docs/careers.html の自動で作る部分（scripts/build-careers.mjs）
 #   行事紹介    ：content/events.yml → docs/events.html の自動で作る部分（scripts/build-events.mjs）
-#   研究紹介    ：content/research/*.md → docs/research1.html などの「他の研究」，docs/research.html のカード，docs/data/research.json（scripts/build-research.mjs）
+#   研究紹介    ：content/research/*.md → docs/research1.html などの研究ページ（ひな形 scripts/research-page.html からまるごと作る），docs/research.html のカード，docs/data/research.json（scripts/build-research.mjs）
 # - push（Pages CMS で保存したときもこれ）：作り直して，変わっていればコミットし，GitHub Pages を更新する
 # - PR：確かめるだけ
 # 問題があると Actions タブ（と PR）に赤い×が付き，どのファイルの何が問題かが表示される（サイトのファイルは変わらない）
@@ -14,12 +14,14 @@ on:
     paths:
       - "content/**"
       - "scripts/build-*.mjs"
+      - "scripts/research-page.html"
       - "docs/admin/js/render/**"
       - "docs/images/**"
   pull_request:
     paths:
       - "content/**"
       - "scripts/build-*.mjs"
+      - "scripts/research-page.html"
       - "docs/admin/js/render/**"
       - "docs/images/**"
 
@@ -55,7 +57,8 @@ jobs:
         if: github.event_name == 'push'
         run: |
           npm run build
-          if git diff --quiet -- docs/data/news.json docs/members.html docs/careers.html docs/events.html docs/research*.html docs/data/research.json; then
+          # 新しく足した研究のページ（まだ Git にないファイル）も見つけられるよう，git status で確かめる
+          if [ -z "$(git status --porcelain -- docs/data/news.json docs/members.html docs/careers.html docs/events.html docs/research*.html docs/data/research.json)" ]; then
             echo "サイトのファイルに変更はありません"
             exit 0
           fi
