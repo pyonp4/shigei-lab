@@ -1,6 +1,6 @@
 # 編集画面のログインの仲立ち（Cloudflare Worker）
 
-研究室サイトの編集画面（`docs/admin/`，公開先は https://pyonp4.github.io/shigei-lab/admin/ ）の「GitHubでログイン」を動かすための小さなプログラムです．
+研究室サイトの編集画面（`docs/admin/`，公開先は https://pyonp4.github.io/shigei-lab/admin/ ）のログインを動かすための小さなプログラムです．ログインIDとパスワードでのログイン（7）と，これまでの「GitHubでログイン」の両方を受け持ちます．
 
 GitHub のログインでは，最後に「秘密の鍵（Client secret）」を使う必要があります．秘密の鍵は誰でも見られるサイトには置けないので，Cloudflare Workers（無料）にこのプログラムを置いて，鍵を預けます．
 
@@ -81,7 +81,32 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
 
 無料枠は，書き込みが1日1000回まで（お問い合わせ1件で2回使う）．送られた内容には名前とメールアドレスが入るので，返信し終えて要らなくなったものは編集画面で削除する．
 
-### 7. お問い合わせフォームのロボット対策（Cloudflare Turnstile．無料）
+### 7. ログインIDとパスワードでログインできるようにする（Workers KV．無料）
+GitHub のアカウントがない人も，ログインIDとパスワードで編集画面に入れるようにする．保存は，この Worker が「研究室用の GitHub の鍵」を使って代わりに行う（ブラウザには鍵を渡さない）．
+
+1. 研究室用の GitHub の鍵を作る
+   - GitHub（リポジトリの持ち主のアカウント）の「Settings」→「Developer settings」→「Personal access tokens」→「Fine-grained tokens」→「Generate new token」
+   - Token name：`shigei-lab-admin`，Expiration：1年（366 days）
+   - Repository access：「Only select repositories」で `pyonp4/shigei-lab` だけ
+   - Permissions：Contents を「Read and write」，Actions を「Read-only」（Metadata は自動で Read-only になる）．ほかは付けない
+   - 「Generate token」を押し，出てきた鍵（`github_pat_…`）をコピーする．この画面を閉じると二度と見られない．**だれにも送らない**
+2. KV（保管庫）を作る
+   - 6-1 と同じ手順で，名前 `shigei-lab-accounts` の KV を作る
+   - Worker の「バインディング（Bindings）」→「追加」→「KV 名前空間」で，変数名 `ACCOUNTS`，KV 名前空間 `shigei-lab-accounts`
+3. Worker の「設定（Settings）」→「変数とシークレット（Variables and Secrets）」に次を入れる
+   - `GITHUB_TOKEN`（種類：Secret）：7-1 でコピーした鍵
+   - `GITHUB_TOKEN_EXPIRES`（種類：Text）：鍵の期限の日付（例：`2027-12-24`）．30日前からダッシュボードに知らせが出る
+   - `SETUP_CODE`（種類：Secret）：最初の管理者を作るときの合言葉．自分で決めた20文字ほどの文字（例：言葉を4つつなげたもの）
+4. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
+5. 最初の管理者を作る
+   - 編集画面（https://pyonp4.github.io/shigei-lab/admin/ ）を開くと「まだ管理者がいません．最初の設定から…」と出るので，「最初の設定」を押す
+   - 3 で決めた `SETUP_CODE`，自分のログインID・表示名・パスワード（12文字以上）を入れる
+   - 管理者ができたら，`SETUP_CODE` は Worker の設定から削除してよい（管理者が1人でもいる間は，最初の設定は使えない）
+6. 編集画面の「アカウント」から，ほかの人を追加する．仮のパスワードが出るので本人に伝える（本人は最初のログインで自分のパスワードに変える）
+
+無料枠の書き込み（1日1000回）は，ログイン1回で4回ほど，保存1回で1回ほど使う．研究室の使い方なら足りる．
+
+### 8. お問い合わせフォームのロボット対策（Cloudflare Turnstile．無料）
 フォームに「ロボットではないこと」の確認欄を出し，合格したものだけを受け付ける．確認欄は，ふつうの人にはほとんど何もさせずに済む「マネージド（Managed）」にする．
 **この設定が済むまで，フォームからは送れない**（Worker が「準備がまだです」と断り，サイトにはメールアドレスへの案内が出る）．
 
@@ -100,7 +125,7 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
 
 | 名前 | 種類 | 値 |
 |---|---|---|
-| `TURNSTILE_SECRET_KEY` | **シークレット（Secret）** | 7-2 の Secret key |
+| `TURNSTILE_SECRET_KEY` | **シークレット（Secret）** | 8-2 の Secret key |
 | `TURNSTILE_HOSTNAMES` | テキスト | （なくてもよい）フォームを置いてよいホスト名（カンマ区切り）．入れないときは `pyonp4.github.io` |
 
 5. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
@@ -156,7 +181,9 @@ node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 ```
 
 ## 編集できる人を増やす
-GitHub のリポジトリの「Settings」→「Collaborators」で，研究室メンバーの GitHub アカウントを招待する．招待されていない人はログインできても保存できない（編集画面に「権限がありません」と出る）．
+編集画面の「アカウント」（管理者だけに出る）で「アカウントを追加」を押す．ログインID・表示名・役割（編集者／管理者）を入れると仮のパスワードが出るので，本人に伝える．
+
+（切り替えの間だけ）GitHub でログインする人は，これまでどおり GitHub のリポジトリの「Settings」→「Collaborators」で招待する．
 
 ## 困ったとき
 - 「戻り先の編集画面が許可されていません」：`ALLOWED_RETURN` の値と，編集画面の URL が合っているか確かめる
@@ -169,6 +196,12 @@ GitHub のリポジトリの「Settings」→「Collaborators」で，研究室�
 - フォームで送ると「ロボットではないことの確認ができませんでした」と何度も出る：ウィジェットのホスト名と `TURNSTILE_HOSTNAMES` に，サイトのホスト名（`pyonp4.github.io`）が入っているか確かめる．`docs/contact.html` の `data-sitekey` が，`TURNSTILE_SECRET_KEY` と同じウィジェットのものかも確かめる
 - フォームに「確認を読み込めませんでした」と出る：見ている人のブラウザや通信が `challenges.cloudflare.com` を止めている．メールでの問い合わせを案内しているので，そのままでよい
 - Turnstile の Secret key が漏れたとき：ウィジェットの設定画面で Secret key を作り直し，`TURNSTILE_SECRET_KEY` を入れ替える
+- ログインで「ID とパスワードのログインの準備（ACCOUNTS）がまだです」：バインディングの変数名が `ACCOUNTS`（大文字）になっているか，貼り替えた後に「デプロイ」したか確かめる
+- 保存で「GitHub に保存する鍵（GITHUB_TOKEN）がまだ入っていません」「研究室用の GitHub の鍵が切れているか間違っています」：7-1 の手順で鍵を作り直し，`GITHUB_TOKEN` と `GITHUB_TOKEN_EXPIRES` を入れ直す
+- 保存で「Resource not accessible by personal access token」：鍵の Permissions で Contents が「Read and write」になっているか確かめる
+- ログインで「Error 1102」（Worker の計算時間が長すぎる）が出る：`PBKDF2_ITER`（種類：Text）に `50000` を入れてデプロイし，もう一度試す（パスワードは次のログインで自動的に作り直される）
+- 管理者が全員パスワードを忘れた：`SETUP_CODE` を入れ直しても，管理者が残っていると最初の設定は使えない．Cloudflare の「Workers KV」→ `shigei-lab-accounts` で，管理者の `user:<ログインID>` を削除してから，7-5 をやり直す
+- 研究室用の鍵が漏れたかもしれないとき：GitHub の「Fine-grained tokens」でその鍵を削除（Revoke）し，新しい鍵を作って `GITHUB_TOKEN` を入れ替える
 - Client secret をなくした・漏れたとき：OAuth App の画面で新しい secret を作り，`GITHUB_CLIENT_SECRET` を入れ替えて，古い secret を削除する
 
 ## 安全のための決まり
@@ -178,4 +211,8 @@ GitHub のリポジトリの「Settings」→「Collaborators」で，研究室�
 - お問い合わせ（`/messages`）も，リポジトリに保存できる人の合言葉を持っているときだけ読める．フォームからの受け付け（`/contact`）は，`ALLOWED_RETURN` と同じサイトのページからだけ受け付け，同じところから1分に1回までにする
 - お問い合わせは，入力の形（文字の種類・長さ・メールアドレス）と，Turnstile の確認の結果（本物か，期限内で未使用か，許可したホスト名のお問い合わせフォームで作られたものか）を確かめてから保管庫に入れる．どれかが合わないもの，Cloudflare に確かめられないものは，保管庫に何も書かずに断る
 - Turnstile の Secret key は Worker の Secret にだけ置く．サイトに書くのは公開してよいサイトキーだけ
+- ID とパスワードのログイン：パスワードはそのまま保存せず，PBKDF2（SHA-256，10万回）で混ぜたものだけを KV に置く．同じ ID で5回続けて間違えると15分ロック，同じところ（IP）からは15分に20回まで．ID がないときも，パスワードが違うときと同じ答え・同じ時間にして，ID があるかどうかを分からなくしている
+- ログイン中の合言葉（`sl_…`）は，何もしないまま8時間，ログインから最長24時間で切れる．KV には合言葉のハッシュだけを置く．パスワードを変えると，その人のほかのログインもすべて切れる
+- `/gh` は，編集画面が使う GitHub の操作（ファイルを読む，main に保存する，最近の更新と反映の状況を見る）だけを通す．`main` 以外のブランチ，強制的な上書き（force），`.github/` と `auth-worker/` の書き換えは断る．書いた人（author）は，送られてきた名前ではなく，ログインしている人の表示名にする
+- だれが，いつ，何をしたか（ログイン・失敗・保存・アカウントの変更）は KV に1年間残り，管理者が編集画面の「操作の記録」で見られる
 - アクセス数（`/stats`）は，リポジトリに保存できる人の合言葉を持っているときだけ返す．Cloudflare の API トークンは Worker の中にだけ置き，編集画面には渡さない

@@ -1,11 +1,15 @@
-// 編集画面の入口：ログイン → ダッシュボード（サイトの状況とやること）→ 各ページの編集・アクセス解析
+// 編集画面の入口：ログイン（ID とパスワード．切り替えの間は GitHub も）→ ダッシュボード（サイトの状況とやること）→ 各ページの編集・アクセス解析
 import { CONFIG } from "./config.js";
-import { DEMO, takeTokenFromUrl, getToken, logout, loginUrl, whoAmI, GitHubError } from "./github.js";
+import { DEMO, takeTokenFromUrl, getToken, logout, loginUrl, whoAmI, isPasswordLogin, setReloginHandler } from "./github.js";
+import { passwordLogin, me, serverLogout, setupNeeded, setup } from "./auth.js";
+import { openDialog } from "./dialog.js";
 import { h, toast } from "./ui.js";
 import { icon } from "./icons.js";
 import { listMessages } from "./messages.js";
 
 // 左のメニュー．id はページの場所（#/news など）．module は sections/ の中のファイル
+// when があるものは，その人に当てはまるときだけ出す
+const isAdmin = (u) => u?.role === "admin";
 const NAV = [
   {
     group: "",
@@ -26,59 +30,262 @@ const NAV = [
   },
   {
     group: "その他",
-    items: [{ id: "help", module: "help", label: "使い方とヘルプ", icon: "help" }],
+    items: [
+      { id: "help", module: "help", label: "使い方とヘルプ", icon: "help" },
+      { id: "password", module: "password", label: "パスワードを変える", icon: "key", when: (u) => u?.via === "password" },
+      { id: "accounts", module: "accounts", label: "アカウント", icon: "shield", when: isAdmin },
+      { id: "log", module: "log", label: "操作の記録", icon: "clock", when: isAdmin },
+    ],
   },
 ];
 const PAGES = NAV.flatMap((g) => g.items);
+const canSee = (p) => !p.when || p.when(user);
 
 const main = document.getElementById("main");
 const nav = document.getElementById("nav");
 const menuBtn = document.getElementById("menu-btn");
 let user = null;
+let routing = false;
 
 async function start() {
   takeTokenFromUrl();
-  if (!DEMO && !getToken()) return showLogin();
+  setReloginHandler(relogin);
+  if (!DEMO && !getToken()) return location.hash === "#setup" ? showSetup() : showLogin();
   try {
-    user = await whoAmI();
+    user = await loadUser();
   } catch (e) {
-    if (e instanceof GitHubError && e.status === 401) {
+    if (e.status === 401) {
       logout();
       return showLogin("ログインの期限が切れました．もう一度ログインしてください．");
     }
     return showError(e);
   }
+  enter();
+}
+
+// ログインしている人．ID とパスワードのときは Worker に，GitHub のときは GitHub に聞く
+async function loadUser() {
+  if (DEMO || isPasswordLogin()) {
+    const d = await me();
+    return { login: d.user.id, name: d.user.name, avatar: "", canPush: true, role: d.user.role, mustChange: d.user.mustChange, via: "password", githubTokenExpires: d.githubTokenExpires };
+  }
+  return { ...(await whoAmI()), role: "", via: "github" };
+}
+
+// ログインできたら，最初のパスワード変更か，ダッシュボードへ
+function enter() {
   showUser();
   if (!user.canPush) return showNoPermission();
+  if (user.mustChange) return showFirstPassword();
   showNav();
-  window.addEventListener("hashchange", route);
+  if (!routing) {
+    window.addEventListener("hashchange", route);
+    routing = true;
+  }
+  if (location.hash === "#setup") history.replaceState(null, "", "#/");
+  delete main.dataset.loaded;
   route();
 }
 
-function showLogin(message) {
+function bare(title) {
   document.getElementById("user").replaceChildren();
   nav.hidden = true;
   menuBtn.hidden = true;
   document.body.classList.add("is-bare");
+  document.title = `${title}｜重井研究室 編集画面`;
+}
+
+// 入力欄（ラベル付き）
+function field(label, attrs, hint) {
+  const id = `f-${attrs.name}`;
+  return h("div", { class: "field" }, [
+    h("label", { for: id }, label),
+    hint ? h("p", { class: "hint" }, hint) : null,
+    h("input", { id, ...attrs }),
+  ]);
+}
+// 「パスワードを表示する」
+const showToggle = (form) =>
+  h("label", { class: "check" }, [
+    h("input", {
+      type: "checkbox",
+      onchange: (e) => form.querySelectorAll('input[data-secret]').forEach((i) => (i.type = e.target.checked ? "text" : "password")),
+    }),
+    "パスワードを表示する",
+  ]);
+
+function showLogin(message, { ok = false } = {}) {
+  bare("ログイン");
+  const status = h("p", { class: "form-status", role: "alert" });
+  const button = h("button", { type: "submit", class: "btn btn--primary btn--block" }, "ログイン");
+  const form = h("form", { class: "login__form", novalidate: true }, [
+    field("ログインID", { name: "id", autocomplete: "username", autocapitalize: "none", spellcheck: "false", required: true, maxlength: "32" }),
+    field("パスワード", { name: "password", type: "password", "data-secret": true, autocomplete: "current-password", required: true, maxlength: "64" }),
+    status,
+    button,
+  ]);
+  form.insertBefore(showToggle(form), status);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = form.elements.id.value.trim();
+    const password = form.elements.password.value;
+    if (!id || !password) {
+      status.textContent = "ログインIDとパスワードを入れてください．";
+      (id ? form.elements.password : form.elements.id).focus();
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "確かめています…";
+    status.textContent = "";
+    try {
+      await passwordLogin(id, password);
+      user = await loadUser();
+      enter();
+    } catch (err) {
+      status.textContent = `${err.message}．`.replace(/．．$/, "．");
+      form.elements.password.value = "";
+      form.elements.password.focus();
+      button.disabled = false;
+      button.textContent = "ログイン";
+    }
+  });
+  const setupBox = h("div");
   main.replaceChildren(
     h("div", { class: "login" }, [
       h("h1", {}, "編集画面にログイン"),
-      message ? h("p", { class: "notice notice--error" }, message) : null,
-      h("p", {}, "研究室のサイトのニュースやメンバーなどを編集し，アクセス数を確かめる画面です．GitHub のアカウントでログインしてください．"),
-      h("p", {}, "使えるのは，リポジトリに招待された研究室メンバーだけです．"),
-      h("a", { class: "btn btn--primary", href: loginUrl() }, "GitHubでログイン"),
+      message ? h("p", { class: `notice${ok ? "" : " notice--error"}` }, message) : null,
+      setupBox,
+      h("p", {}, "研究室のサイトのニュースやメンバーなどを編集し，アクセス数を確かめる画面です．"),
+      form,
+      h("p", { class: "hint" }, "ログインIDやパスワードを忘れたときは，編集画面の管理者に仮のパスワードを出し直してもらってください．"),
+      h("p", { class: "login__alt" }, ["GitHub のアカウントを持っている人は，しばらくの間これまでどおり ", h("a", { href: loginUrl() }, "GitHubでログイン"), " もできます．"]),
     ])
   );
-  document.title = "ログイン｜重井研究室 編集画面";
+  form.elements.id.focus();
+  // まだ管理者がいないときは，最初の設定へ案内する
+  setupNeeded().then((needed) => {
+    if (needed) setupBox.replaceChildren(h("p", { class: "notice" }, ["まだ管理者がいません．", h("a", { href: "#setup", onclick: (e) => { e.preventDefault(); history.replaceState(null, "", "#setup"); showSetup(); } }, "最初の設定"), "から管理者を作ってください．"]));
+  });
+}
+
+// 最初の管理者を作る（Worker に SETUP_CODE を入れたときだけ使える）
+function showSetup() {
+  bare("最初の設定");
+  const status = h("p", { class: "form-status", role: "alert" });
+  const button = h("button", { type: "submit", class: "btn btn--primary btn--block" }, "管理者を作ってログイン");
+  const form = h("form", { class: "login__form", novalidate: true }, [
+    field("最初の設定の合言葉", { name: "code", type: "password", "data-secret": true, autocomplete: "off", required: true }, "Cloudflare の Worker に SETUP_CODE として入れたものです．"),
+    field("ログインID", { name: "id", autocomplete: "username", autocapitalize: "none", spellcheck: "false", required: true, maxlength: "32" }, "半角の英小文字・数字・「-」「_」で3〜32文字．例：shigei"),
+    field("表示名", { name: "name", autocomplete: "name", required: true, maxlength: "40" }, "保存の履歴に残る名前です．例：重井 先生"),
+    field("パスワード", { name: "password", type: "password", "data-secret": true, autocomplete: "new-password", required: true, maxlength: "64" }, "12文字以上．ほかのサイトで使っているものは使わないでください．"),
+    field("パスワード（確認）", { name: "password2", type: "password", "data-secret": true, autocomplete: "new-password", required: true, maxlength: "64" }),
+    status,
+    button,
+  ]);
+  form.insertBefore(showToggle(form), status);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = (k) => form.elements[k].value;
+    if (v("password") !== v("password2")) {
+      status.textContent = "パスワードと確認のパスワードが違います．";
+      return form.elements.password2.focus();
+    }
+    button.disabled = true;
+    status.textContent = "";
+    try {
+      await setup({ code: v("code"), id: v("id").trim(), name: v("name").trim(), password: v("password") });
+      user = await loadUser();
+      toast("管理者を作りました．SETUP_CODE は Cloudflare から消しておいてください");
+      enter();
+    } catch (err) {
+      status.textContent = `${err.message}．`;
+      button.disabled = false;
+    }
+  });
+  main.replaceChildren(
+    h("div", { class: "login" }, [
+      h("h1", {}, "最初の設定"),
+      h("p", {}, "編集画面の最初の管理者を作ります．管理者は，ほかの人のアカウントを追加・削除できます．"),
+      form,
+      h("p", {}, h("a", { href: "#/", onclick: (e) => { e.preventDefault(); history.replaceState(null, "", location.pathname + location.search); showLogin(); } }, "ログインに戻る")),
+    ])
+  );
+}
+
+// 仮のパスワードでログインした人は，先にパスワードを変える
+async function showFirstPassword() {
+  nav.hidden = true;
+  menuBtn.hidden = true;
+  document.body.classList.add("is-bare");
+  document.title = "パスワードを変える｜重井研究室 編集画面";
+  const mod = await import("./sections/password.js");
+  await mod.render(main, {
+    user,
+    toast,
+    first: true,
+    done: () => {
+      user.mustChange = false;
+      enter();
+    },
+  });
+}
+
+// 使っている途中でログインが切れたら，入力した内容はそのままで，もう一度パスワードを聞く
+let reloginPromise = null;
+function relogin() {
+  if (!user || user.via !== "password" || DEMO) return Promise.resolve(false);
+  reloginPromise ||= (async () => {
+    const status = h("p", { class: "form-status", role: "alert" });
+    const pw = h("input", { id: "relogin-pw", type: "password", autocomplete: "current-password", maxlength: "64" });
+    const ok = await openDialog({
+      title: "もう一度ログインしてください",
+      body: [
+        h("p", {}, "ログインの期限が切れました．入力した内容はそのまま残っています．パスワードを入れると，続きから保存できます．"),
+        h("input", { type: "text", name: "username", autocomplete: "username", value: user.login, hidden: true }),
+        h("div", { class: "field" }, [h("label", { for: "relogin-pw" }, `${user.login} のパスワード`), pw]),
+        status,
+      ],
+      actions: [
+        { label: "やめる", value: false },
+        {
+          label: "ログイン",
+          primary: true,
+          value: async () => {
+            try {
+              await passwordLogin(user.login, pw.value);
+              return true;
+            } catch (e) {
+              status.textContent = `${e.message}．`;
+              pw.value = "";
+              pw.focus();
+              return undefined;
+            }
+          },
+        },
+      ],
+      onOpen: () => pw.focus(),
+    });
+    reloginPromise = null;
+    return ok;
+  })();
+  return reloginPromise;
+}
+
+async function logoutNow() {
+  if (window.adminIsDirty?.() && !confirm("保存していない変更があります．保存せずにログアウトしますか？")) return;
+  window.adminIsDirty = null;
+  window.onbeforeunload = null;
+  await serverLogout();
+  logout();
+  user = null;
+  showLogin("ログアウトしました．", { ok: true });
 }
 
 function showUser() {
   const items = [
-    user.avatar ? h("img", { src: user.avatar, alt: "" }) : null,
+    user.avatar ? h("img", { src: user.avatar, alt: "" }) : h("span", { class: "bar__initial", "aria-hidden": "true" }, [...user.name][0] || "?"),
     h("span", { class: "bar__name" }, user.name),
-    DEMO
-      ? h("span", { class: "badge badge--demo" }, "お試しモード（保存されません）")
-      : h("button", { type: "button", onclick: () => { logout(); showLogin(); } }, "ログアウト"),
+    DEMO ? h("span", { class: "badge badge--demo" }, "お試しモード（保存されません）") : h("button", { type: "button", onclick: logoutNow }, "ログアウト"),
   ];
   document.getElementById("user").replaceChildren(...items.filter(Boolean));
 }
@@ -88,13 +295,13 @@ function showNav() {
   nav.hidden = false;
   menuBtn.hidden = false;
   nav.replaceChildren(
-    ...NAV.map((g) =>
+    ...NAV.filter((g) => g.items.some(canSee)).map((g) =>
       h("div", { class: "side__group" }, [
         g.group ? h("p", { class: "side__heading" }, g.group) : null,
         h(
           "ul",
           {},
-          g.items.map((p) =>
+          g.items.filter(canSee).map((p) =>
             h("li", {}, h("a", { href: `#/${p.id}`, "data-page": p.id }, [icon(p.icon), h("span", {}, p.label), h("span", { class: "side__badge", hidden: true })]))
           )
         ),
@@ -104,7 +311,7 @@ function showNav() {
       h("a", { href: CONFIG.siteUrl, target: "_blank", rel: "noopener" }, [icon("external"), h("span", {}, "サイトを見る"), h("span", { class: "visually-hidden" }, "（新しいタブ）")]),
     ])
   );
-  menuBtn.addEventListener("click", () => setMenu(!document.body.classList.contains("nav-open")));
+  menuBtn.onclick = () => setMenu(!document.body.classList.contains("nav-open"));
 }
 function setMenu(open) {
   document.body.classList.toggle("nav-open", open);
@@ -123,7 +330,7 @@ function showNoPermission() {
     h("h1", {}, "編集する権限がありません"),
     h("p", { class: "notice notice--error" }, [
       `${user.login} さんは，リポジトリ ${CONFIG.owner}/${CONFIG.repo} に保存する権限がありません．`,
-      "研究室のサイトの担当者に，GitHub でリポジトリに招待（Collaborators に追加）してもらってください．",
+      "編集画面の管理者にログインIDを作ってもらい，ID とパスワードでログインしてください．",
     ])
   );
 }
@@ -149,7 +356,7 @@ async function route() {
   main.dataset.loaded = "1";
   setMenu(false);
   const id = location.hash.replace(/^#\/?/, "").split("/")[0];
-  const page = PAGES.find((p) => p.id === id) || PAGES[0];
+  const page = PAGES.find((p) => p.id === id && canSee(p)) || PAGES[0];
   markNav(page.id);
   refreshBadges();
   document.title = page.id ? `${page.label}｜重井研究室 編集画面` : "重井研究室 編集画面";
@@ -158,6 +365,10 @@ async function route() {
     const mod = await import(`./sections/${page.module}.js`);
     await mod.render(main, { user, toast, params: location.hash.split("/").slice(2).map(decodeURIComponent) });
   } catch (e) {
+    if (e.status === 401 && user?.via === "password") {
+      logout();
+      return showLogin("ログインの期限が切れました．もう一度ログインしてください．");
+    }
     showError(e);
   }
   main.focus({ preventScroll: true });

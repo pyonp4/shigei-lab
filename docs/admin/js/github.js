@@ -1,4 +1,6 @@
 // GitHub とのやりとり（ログインの合言葉の管理，ファイルの読み込み，保存＝コミット）
+// ID とパスワードでログインしたとき（合言葉が sl_ で始まる）は，GitHub へ直接ではなく，
+// ログインの仲立ちの Worker（/gh）に頼み，研究室用の鍵で代わりに読み書きしてもらう
 import { CONFIG } from "./config.js";
 
 const API = "https://api.github.com";
@@ -32,6 +34,16 @@ export function getToken() {
     return memoryToken;
   }
 }
+export function setToken(token) {
+  memoryToken = token;
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    /* 覚えられなくても，このページを開いている間は使える */
+  }
+}
+// ID とパスワードでログインしているか（GitHub でログインしたときは false）
+export const isPasswordLogin = () => getToken().startsWith("sl_");
 export function logout() {
   memoryToken = "";
   try {
@@ -47,14 +59,20 @@ export function loginUrl() {
 
 // ===== API =====
 export class GitHubError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code = "") {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
-export async function api(path, { method = "GET", body } = {}) {
-  const res = await fetch(path.startsWith("http") ? path : API + path, {
+// ID とパスワードのログインが途中で切れたときに，もう一度ログインしてもらう仕組み（app.js が入れる）
+let relogin = null;
+export const setReloginHandler = (fn) => (relogin = fn);
+
+export async function api(path, { method = "GET", body, retried = false } = {}) {
+  const base = isPasswordLogin() ? `${CONFIG.authUrl}/gh` : API;
+  const res = await fetch(path.startsWith("http") ? path : base + path, {
     method,
     headers: {
       accept: "application/vnd.github+json",
@@ -67,7 +85,9 @@ export async function api(path, { method = "GET", body } = {}) {
   });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new GitHubError(res.status, data.message || `GitHub のエラー（${res.status}）`);
+  // ログインが切れていたら，もう一度ログインしてもらい，同じお願いをやり直す（入力した内容は消えない）
+  if (res.status === 401 && isPasswordLogin() && relogin && !retried && (await relogin())) return api(path, { method, body, retried: true });
+  if (!res.ok) throw new GitHubError(res.status, data.message || `GitHub のエラー（${res.status}）`, data.error);
   return data;
 }
 

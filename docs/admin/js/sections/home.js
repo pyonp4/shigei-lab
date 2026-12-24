@@ -6,6 +6,7 @@ import { icon } from "../icons.js";
 import { readFile, listDir, latestRuns, recentCommits, DEMO } from "../github.js";
 import { fetchStats, StatsError } from "../analytics.js";
 import { listMessages, MessagesError } from "../messages.js";
+import { listLog } from "../auth.js";
 import { sparkline, fmt, dayLabel } from "../chart.js";
 
 const NEWS_STALE_DAYS = 60; // この日数ニュースがなければ知らせる
@@ -112,8 +113,37 @@ export async function render(main, ctx) {
 
   // ===== やること =====
   todo.append(h("div", { class: "panel__head" }, h("h2", { id: "todo-h" }, "やること")), h("p", { class: "loading" }, "確かめています…"));
-  Promise.allSettled([news, runs, stats, inbox]).then(([n, r, s, m]) => {
+  const isAdmin = ctx.user.role === "admin";
+  const log = isAdmin ? listLog(300) : Promise.resolve({ items: [] });
+  Promise.allSettled([news, runs, stats, inbox, log]).then(([n, r, s, m, l]) => {
     const items = [];
+    // ===== ログインまわり（管理者だけ） =====
+    const expires = isAdmin && ctx.user.githubTokenExpires ? daysBetween(todayIso, ctx.user.githubTokenExpires) : null;
+    if (expires !== null && !Number.isNaN(expires) && expires <= 30) {
+      items.push({
+        kind: expires <= 7 ? "critical" : "warning",
+        title: expires < 0 ? "研究室用の GitHub の鍵の期限が切れています" : `研究室用の GitHub の鍵が${expires}日後（${ctx.user.githubTokenExpires}）に切れます`,
+        text: "切れると，だれも保存できなくなります．GitHub で新しい鍵（Fine-grained personal access token）を作り，Cloudflare の Worker の GITHUB_TOKEN と GITHUB_TOKEN_EXPIRES を入れ直してください．",
+        action: ["手順を見る", "#/help"], // 使い方とヘルプの「研究室用の GitHub の鍵を作り直す」
+      });
+    }
+    const fails = l.status === "fulfilled" ? l.value.items.filter((i) => i.action === "login_fail" && Date.now() - Date.parse(i.at) < 7 * 864e5).length : 0;
+    if (fails >= 10) {
+      items.push({
+        kind: "warning",
+        title: `この7日間に，ログインの失敗が${fails}回あります`,
+        text: "パスワードを当てようとしている人がいるかもしれません．だれのIDで失敗しているかを確かめてください．",
+        action: ["操作の記録を見る", "#/log"],
+      });
+    }
+    if (ctx.user.via === "github") {
+      items.push({
+        kind: "info",
+        title: "ログインは ID とパスワードに切り替わります",
+        text: "GitHub でのログインは，しばらくすると使えなくなります．編集画面の管理者にログインIDを作ってもらってください．",
+        action: null,
+      });
+    }
     if (m.status === "fulfilled" && m.value.unread) {
       items.push({
         kind: "warning",

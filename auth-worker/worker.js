@@ -42,6 +42,10 @@ export default {
     if (url.pathname === "/stats") return stats(request, url, env);
     if (url.pathname === "/contact") return contact(request, env);
     if (url.pathname === "/messages" || url.pathname.startsWith("/messages/")) return messages(request, url, env);
+    if (url.pathname.startsWith("/auth/")) return auth(request, url, env);
+    if (url.pathname === "/accounts" || url.pathname.startsWith("/accounts/")) return accounts(request, url, env);
+    if (url.pathname === "/log") return auditLog(request, url, env);
+    if (url.pathname.startsWith("/gh/")) return githubProxy(request, url, env);
     return new Response("shigei-lab login helper", { headers: { "content-type": "text/plain; charset=utf-8" } });
   },
 };
@@ -129,7 +133,7 @@ function corsHeaders(request, env) {
   return allowed
     ? {
         "access-control-allow-origin": origin,
-        "access-control-allow-headers": "authorization, content-type",
+        "access-control-allow-headers": "authorization, content-type, accept, x-github-api-version",
         "access-control-allow-methods": "GET, POST, PATCH, DELETE",
         "access-control-max-age": "600",
         vary: "origin",
@@ -176,9 +180,8 @@ const jstDate = (ms) => new Date(ms + JST).toISOString().slice(0, 10);
 
 async function stats(request, url, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!token) return json(request, env, { error: "login", message: "ログインしてください" }, 401);
-  if (!(await canEdit(token, env))) return json(request, env, { error: "forbidden", message: "アクセス数を見る権限がありません" }, 403);
+  const who = await authorize(request, env);
+  if (who instanceof Response) return who;
   if (!env.CF_ACCOUNT_ID || !env.CF_API_TOKEN) {
     return json(request, env, { error: "not_configured", message: "アクセス数の設定（CF_ACCOUNT_ID・CF_API_TOKEN）がまだです" }, 501);
   }
@@ -404,9 +407,8 @@ async function verifyTurnstile(token, ip, env) {
 // 編集画面から読む・既読にする・消す
 async function messages(request, url, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!token) return json(request, env, { error: "login", message: "ログインしてください" }, 401);
-  if (!(await canEdit(token, env))) return json(request, env, { error: "forbidden", message: "お問い合わせを見る権限がありません" }, 403);
+  const who = await authorize(request, env);
+  if (who instanceof Response) return who;
   if (!env.MESSAGES) return json(request, env, { error: "not_configured", message: "お問い合わせの保管庫（MESSAGES）がまだつながっていません" }, 501);
 
   const id = decodeURIComponent(url.pathname.slice("/messages/".length));
@@ -437,4 +439,486 @@ async function messages(request, url, env) {
     return json(request, env, { id, ...record });
   }
   return json(request, env, { error: "method" }, 405);
+}
+
+// ===== ID とパスワードのログイン =====
+//
+// Cloudflare の KV（保管庫）をもう1つ作り，この Worker に次の名前でつなぐ（Bindings）
+//   ACCOUNTS        … アカウント・ログイン中の合言葉（セッション）・操作の記録を入れておく KV
+// Settings → Variables and Secrets に次を入れる
+//   GITHUB_TOKEN          … 研究室用の GitHub の鍵（Fine-grained personal access token．種類は Secret にする）
+//   GITHUB_TOKEN_EXPIRES  … （なくてもよい）その鍵の期限（例：2027-12-24）．近づくとダッシュボードに出る
+//   SETUP_CODE            … 最初の管理者を作るときだけ使う合言葉（種類は Secret にする．作ったら消してよい）
+//   PBKDF2_ITER           … （なくてもよい）パスワードを混ぜる回数．入れないときは 100000
+//
+//   /auth/login      … ID とパスワードを確かめ，合言葉（sl_…）を返す
+//   /auth/logout     … 合言葉を消す
+//   /auth/me         … ログインしている人
+//   /auth/password   … 自分のパスワードを変える
+//   /auth/setup      … 最初の管理者を作る（管理者が1人もいないときだけ）
+//   /accounts        … アカウントの一覧・追加・変更・削除（管理者だけ）
+//   /log             … 操作の記録（管理者だけ）
+//   /gh/repos/…      … GitHub への読み書きを，研究室用の鍵で代わりに行う（決めた操作だけ）
+
+const HOUR = 60 * 60 * 1000;
+const SESSION_IDLE = 8 * HOUR; // 何もしないまま8時間で切れる
+const SESSION_MAX = 24 * HOUR; // ログインから最長24時間
+const LOCK_AFTER = 5; // 同じ ID で続けて5回間違えたら
+const LOCK_SECONDS = 15 * 60; // 15分ロック
+const IP_LIMIT = 20; // 同じところ（IP）からは15分に20回まで
+const ID_RULE = /^[a-z0-9_-]{3,32}$/;
+const ROLES = { admin: "管理者", editor: "編集者" };
+const COMMON_PASSWORDS = new Set([
+  "password", "password1", "password12", "password123", "password1234", "passw0rd", "123456789012", "1234567890ab",
+  "qwertyuiop", "qwertyuiop12", "qwerty123456", "iloveyou1234", "abcdefghijkl", "abc123456789", "aaaaaaaaaaaa",
+  "letmein12345", "welcome12345", "administrator", "admin1234567", "shigeilab", "shigei-lab", "shigeilab123",
+]);
+
+const enc = new TextEncoder();
+const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+const originOk = (request, env) => !!corsHeaders(request, env)["access-control-allow-origin"];
+const preflight = (request, env) => new Response(null, { status: 204, headers: corsHeaders(request, env) });
+
+// 時間の差で中身を推測されないよう，最後まで比べる
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+// ===== パスワード =====
+const iterations = (env) => Math.min(100000, Math.max(10000, parseInt(env.PBKDF2_ITER || "100000", 10) || 100000));
+async function hashPassword(password, salt, iter) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: iter }, key, 256);
+  return hex(new Uint8Array(bits));
+}
+async function makeHash(password, env) {
+  const salt = hex(randomBytes(16));
+  const iter = iterations(env);
+  return { salt, iter, hash: await hashPassword(password, salt, iter) };
+}
+const checkPassword = async (user, password) => sameText(await hashPassword(password, user.salt, user.iter), user.hash);
+
+function passwordProblem(password, id) {
+  if (typeof password !== "string" || password.length < 12) return "パスワードは12文字以上にしてください";
+  if (password.length > 64) return "パスワードは64文字以下にしてください";
+  const lower = password.toLowerCase();
+  if (lower === id || lower.includes(id)) return "ログインIDを含むパスワードは使えません";
+  if (/^(.)\1+$/.test(password) || COMMON_PASSWORDS.has(lower)) return "よく使われるパスワードは使えません．ほかのものにしてください";
+  return "";
+}
+
+// 仮のパスワード（まぎらわしい 0 O 1 l I を除いた16文字）
+function tempPassword() {
+  const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  while (out.length < 16) {
+    for (const b of randomBytes(32)) {
+      if (b < 256 - (256 % chars.length) && out.length < 16) out += chars[b % chars.length];
+    }
+  }
+  return out;
+}
+
+// ===== アカウント =====
+const getUser = async (env, id) => {
+  const raw = ID_RULE.test(id) ? await env.ACCOUNTS.get(`user:${id}`) : null;
+  return raw ? JSON.parse(raw) : null;
+};
+const putUser = (env, u) =>
+  env.ACCOUNTS.put(`user:${u.id}`, JSON.stringify(u), {
+    metadata: { name: u.name, role: u.role, created: u.created, lastLogin: u.lastLogin || null, mustChange: !!u.mustChange },
+  });
+const publicUser = (u) => ({ id: u.id, name: u.name, role: u.role, mustChange: !!u.mustChange });
+async function listUsers(env) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.ACCOUNTS.list({ prefix: "user:", cursor });
+    for (const k of page.keys) out.push({ id: k.name.slice(5), ...(k.metadata || {}) });
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return out;
+}
+const adminCount = async (env) => (await listUsers(env)).filter((u) => u.role === "admin").length;
+const nameProblem = (name) => (!name || name.length > 40 ? "表示名は1〜40文字で入れてください" : "");
+
+// ===== セッション（ログイン中の合言葉） =====
+// 合言葉は sl_<ID>.<乱数>．KV には合言葉そのものではなく，そのハッシュを鍵として置く
+const sessionKey = async (id, token) => `sess:${id}:${await sha256(token)}`;
+async function newSession(env, id) {
+  const token = `sl_${id}.${b64url(randomBytes(32))}`;
+  const now = Date.now();
+  await env.ACCOUNTS.put(await sessionKey(id, token), JSON.stringify({ created: now, seen: now }), { expirationTtl: SESSION_IDLE / 1000 });
+  return token;
+}
+async function readSession(request, env) {
+  const token = bearer(request);
+  const m = token.match(/^sl_([a-z0-9_-]{3,32})\.[A-Za-z0-9_-]{43}$/);
+  if (!m) return null;
+  const key = await sessionKey(m[1], token);
+  const raw = await env.ACCOUNTS.get(key);
+  if (!raw) return null;
+  const s = JSON.parse(raw);
+  const now = Date.now();
+  const user = await getUser(env, m[1]);
+  if (!user || now - s.created > SESSION_MAX || now - s.seen > SESSION_IDLE) {
+    await env.ACCOUNTS.delete(key);
+    return null;
+  }
+  // 使うたびに期限を延ばす（書き込みを減らすため，5分に1回だけ）
+  if (now - s.seen > 5 * 60 * 1000) {
+    s.seen = now;
+    const ttl = Math.max(60, Math.floor(Math.min(SESSION_IDLE, SESSION_MAX - (now - s.created)) / 1000));
+    await env.ACCOUNTS.put(key, JSON.stringify(s), { expirationTtl: ttl });
+  }
+  return { user, key };
+}
+async function deleteSessions(env, id) {
+  let cursor;
+  do {
+    const page = await env.ACCOUNTS.list({ prefix: `sess:${id}:`, cursor });
+    await Promise.all(page.keys.map((k) => env.ACCOUNTS.delete(k.name)));
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+}
+
+// 編集画面からのお願いが，ログインしている人のものか確かめる
+//   admin: 管理者だけ  sessionOnly: ID とパスワードでログインした人だけ  allowMustChange: 仮のパスワードのままでもよい
+// 切り替えの間は，GitHub でログインした人（リポジトリに保存できる人）も通す
+async function authorize(request, env, { admin = false, sessionOnly = false, allowMustChange = false } = {}) {
+  const token = bearer(request);
+  if (!token) return json(request, env, { error: "login", message: "ログインしてください" }, 401);
+  if (token.startsWith("sl_")) {
+    if (!env.ACCOUNTS) return json(request, env, { error: "not_configured", message: "ログインの準備（ACCOUNTS）がまだです" }, 501);
+    const s = await readSession(request, env);
+    if (!s) return json(request, env, { error: "login", message: "ログインの期限が切れました．もう一度ログインしてください" }, 401);
+    if (s.user.mustChange && !allowMustChange) return json(request, env, { error: "must_change", message: "先にパスワードを変えてください" }, 403);
+    if (admin && s.user.role !== "admin") return json(request, env, { error: "forbidden", message: "管理者だけが使えます" }, 403);
+    return s;
+  }
+  if (admin || sessionOnly || !env.GITHUB_CLIENT_ID) return json(request, env, { error: "login", message: "ログインIDとパスワードでログインしてください" }, 401);
+  if (!(await canEdit(token, env))) return json(request, env, { error: "forbidden", message: "この操作をする権限がありません" }, 403);
+  return { user: null };
+}
+
+async function readBody(request) {
+  const text = await request.text();
+  if (text.length > 20000) return null;
+  try {
+    const data = JSON.parse(text);
+    return data && typeof data === "object" ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+// 同じところ（IP）からの失敗の回数
+const ipKey = async (request) => `ipfail:${(await sha256(request.headers.get("cf-connecting-ip") || "")).slice(0, 32)}`;
+async function tooManyFromIp(request, env) {
+  return (Number(await env.ACCOUNTS.get(await ipKey(request))) || 0) >= IP_LIMIT;
+}
+async function countIpFailure(request, env) {
+  const key = await ipKey(request);
+  const n = (Number(await env.ACCOUNTS.get(key)) || 0) + 1;
+  await env.ACCOUNTS.put(key, String(n), { expirationTtl: LOCK_SECONDS });
+}
+const tooMany = (request, env) =>
+  json(request, env, { error: "too_many", message: "失敗が続いたため，しばらく受け付けません．15分ほどたってからもう一度試してください" }, 429);
+
+// ===== 操作の記録 =====
+const LOG_DAYS = 365;
+async function writeLog(env, who, action, detail = "") {
+  const now = Date.now();
+  const key = `log:${String(9999999999999 - now).padStart(13, "0")}:${hex(randomBytes(4))}`;
+  await env.ACCOUNTS.put(key, "", {
+    expirationTtl: LOG_DAYS * 24 * 3600,
+    metadata: { at: new Date(now).toISOString(), who: String(who).slice(0, 40), action, detail: String(detail).slice(0, 120) },
+  });
+}
+
+// ===== /auth/… =====
+async function auth(request, url, env) {
+  if (request.method === "OPTIONS") return preflight(request, env);
+  if (!env.ACCOUNTS) return json(request, env, { error: "not_configured", message: "ID とパスワードのログインの準備（ACCOUNTS）がまだです" }, 501);
+  if (request.method !== "GET" && !originOk(request, env)) return json(request, env, { error: "origin", message: "この画面からは使えません" }, 403);
+  const path = url.pathname;
+
+  if (path === "/auth/login" && request.method === "POST") return passwordLogin(request, env);
+  if (path === "/auth/setup" && request.method === "GET") {
+    return json(request, env, { needed: !!env.SETUP_CODE && (await adminCount(env)) === 0 });
+  }
+  if (path === "/auth/setup" && request.method === "POST") return setup(request, env);
+  if (path === "/auth/logout" && request.method === "POST") {
+    const s = await readSession(request, env);
+    if (s) {
+      await env.ACCOUNTS.delete(s.key);
+      await writeLog(env, s.user.id, "logout");
+    }
+    return json(request, env, { ok: true });
+  }
+  if (path === "/auth/me" && request.method === "GET") {
+    const who = await authorize(request, env, { sessionOnly: true, allowMustChange: true });
+    if (who instanceof Response) return who;
+    return json(request, env, { user: publicUser(who.user), githubTokenExpires: env.GITHUB_TOKEN_EXPIRES || null });
+  }
+  if (path === "/auth/password" && request.method === "POST") return changePassword(request, env);
+  return json(request, env, { error: "not_found", message: "見つかりません" }, 404);
+}
+
+async function passwordLogin(request, env) {
+  if (await tooManyFromIp(request, env)) return tooMany(request, env);
+  const body = await readBody(request);
+  if (!body) return json(request, env, { error: "bad_request", message: "ログインIDとパスワードを入れてください" }, 400);
+  const id = String(body.id || "").trim().toLowerCase().slice(0, 64);
+  const password = String(body.password || "");
+  const lockKey = `lock:${id}`;
+  const fails = Number(await env.ACCOUNTS.get(lockKey)) || 0;
+  if (fails >= LOCK_AFTER) {
+    return json(request, env, { error: "locked", message: "このログインIDは，失敗が続いたため15分ほどロックしています．急ぐときは管理者に解いてもらってください" }, 429);
+  }
+  const user = await getUser(env, id);
+  // ID がないときも同じだけ時間をかけ，ID があるかどうかを見分けられないようにする
+  const ok = user ? await checkPassword(user, password) : (await hashPassword(password, "no-such-user", iterations(env)), false);
+  if (!ok) {
+    await env.ACCOUNTS.put(lockKey, String(fails + 1), { expirationTtl: LOCK_SECONDS });
+    await countIpFailure(request, env);
+    await writeLog(env, id || "（空）", "login_fail");
+    return json(request, env, { error: "wrong", message: "ログインIDかパスワードが違います" }, 401);
+  }
+  if (fails) await env.ACCOUNTS.delete(lockKey);
+  user.lastLogin = new Date().toISOString();
+  // 混ぜる回数を変えたときは，ログインしたときに作り直す
+  if (user.iter !== iterations(env)) Object.assign(user, await makeHash(password, env));
+  await putUser(env, user);
+  const token = await newSession(env, id);
+  await writeLog(env, id, "login");
+  return json(request, env, { token, user: publicUser(user) });
+}
+
+async function setup(request, env) {
+  if (!env.SETUP_CODE) return json(request, env, { error: "not_configured", message: "最初の設定は使えません（SETUP_CODE が入っていません）" }, 403);
+  if (await tooManyFromIp(request, env)) return tooMany(request, env);
+  if ((await adminCount(env)) > 0) return json(request, env, { error: "exists", message: "管理者はもういます．ログインしてください" }, 409);
+  const body = await readBody(request);
+  if (!body) return json(request, env, { error: "bad_request", message: "入力が読めませんでした" }, 400);
+  if (!sameText(await sha256(String(body.code || "")), await sha256(env.SETUP_CODE))) {
+    await countIpFailure(request, env);
+    await writeLog(env, "（最初の設定）", "setup_fail");
+    return json(request, env, { error: "wrong_code", message: "最初の設定の合言葉（SETUP_CODE）が違います" }, 401);
+  }
+  const id = String(body.id || "").trim().toLowerCase();
+  const name = String(body.name || "").trim();
+  const problem = !ID_RULE.test(id)
+    ? "ログインIDは半角の英小文字・数字・「-」「_」で3〜32文字にしてください"
+    : nameProblem(name) || passwordProblem(String(body.password || ""), id);
+  if (problem) return json(request, env, { error: "invalid", message: problem }, 400);
+  const user = { id, name, role: "admin", created: new Date().toISOString(), lastLogin: new Date().toISOString(), mustChange: false, ...(await makeHash(String(body.password), env)) };
+  await putUser(env, user);
+  await writeLog(env, id, "setup", `${name}（管理者）`);
+  return json(request, env, { token: await newSession(env, id), user: publicUser(user) });
+}
+
+async function changePassword(request, env) {
+  const who = await authorize(request, env, { sessionOnly: true, allowMustChange: true });
+  if (who instanceof Response) return who;
+  const body = await readBody(request);
+  if (!body) return json(request, env, { error: "bad_request", message: "入力が読めませんでした" }, 400);
+  const user = who.user;
+  if (!(await checkPassword(user, String(body.current || "")))) {
+    await writeLog(env, user.id, "password_fail");
+    return json(request, env, { error: "wrong_current", message: "今のパスワードが違います" }, 400);
+  }
+  const next = String(body.next || "");
+  const problem = next === body.current ? "今と同じパスワードは使えません" : passwordProblem(next, user.id);
+  if (problem) return json(request, env, { error: "weak", message: problem }, 400);
+  Object.assign(user, await makeHash(next, env), { mustChange: false });
+  await putUser(env, user);
+  // ほかの端末でのログインもすべて切り，この画面には新しい合言葉を渡す
+  await deleteSessions(env, user.id);
+  await writeLog(env, user.id, "password_change");
+  return json(request, env, { token: await newSession(env, user.id), user: publicUser(user) });
+}
+
+// ===== /accounts（管理者だけ） =====
+async function accounts(request, url, env) {
+  if (request.method === "OPTIONS") return preflight(request, env);
+  if (!env.ACCOUNTS) return json(request, env, { error: "not_configured", message: "ID とパスワードのログインの準備（ACCOUNTS）がまだです" }, 501);
+  if (request.method !== "GET" && !originOk(request, env)) return json(request, env, { error: "origin", message: "この画面からは使えません" }, 403);
+  const who = await authorize(request, env, { admin: true });
+  if (who instanceof Response) return who;
+  const me = who.user.id;
+
+  if (url.pathname === "/accounts") {
+    if (request.method === "GET") {
+      const users = await listUsers(env);
+      const items = await Promise.all(
+        users.map(async (u) => ({ ...u, locked: (Number(await env.ACCOUNTS.get(`lock:${u.id}`)) || 0) >= LOCK_AFTER }))
+      );
+      items.sort((a, b) => String(a.created).localeCompare(String(b.created)));
+      return json(request, env, { items, me });
+    }
+    if (request.method === "POST") {
+      const body = await readBody(request);
+      if (!body) return json(request, env, { error: "bad_request", message: "入力が読めませんでした" }, 400);
+      const id = String(body.id || "").trim().toLowerCase();
+      const name = String(body.name || "").trim();
+      const role = String(body.role || "editor");
+      const problem = !ID_RULE.test(id)
+        ? "ログインIDは半角の英小文字・数字・「-」「_」で3〜32文字にしてください"
+        : nameProblem(name) || (!ROLES[role] ? "役割を選んでください" : "");
+      if (problem) return json(request, env, { error: "invalid", message: problem }, 400);
+      if (await getUser(env, id)) return json(request, env, { error: "exists", message: "このログインIDはもう使われています" }, 409);
+      const password = tempPassword();
+      const user = { id, name, role, created: new Date().toISOString(), lastLogin: null, mustChange: true, ...(await makeHash(password, env)) };
+      await putUser(env, user);
+      await writeLog(env, me, "account_create", `${id}（${name}・${ROLES[role]}）`);
+      return json(request, env, { user: publicUser(user), password });
+    }
+    return json(request, env, { error: "method" }, 405);
+  }
+
+  const id = decodeURIComponent(url.pathname.slice("/accounts/".length));
+  const user = await getUser(env, id);
+  if (!user) return json(request, env, { error: "not_found", message: "そのアカウントは見つかりません" }, 404);
+  const lastAdmin = async () => user.role === "admin" && (await adminCount(env)) <= 1;
+
+  if (request.method === "PATCH") {
+    const body = await readBody(request);
+    if (!body) return json(request, env, { error: "bad_request", message: "入力が読めませんでした" }, 400);
+    const changes = [];
+    if (body.name !== undefined) {
+      const name = String(body.name).trim();
+      const problem = nameProblem(name);
+      if (problem) return json(request, env, { error: "invalid", message: problem }, 400);
+      if (name !== user.name) changes.push(`表示名を「${name}」に`);
+      user.name = name;
+    }
+    if (body.role !== undefined && body.role !== user.role) {
+      if (!ROLES[body.role]) return json(request, env, { error: "invalid", message: "役割を選んでください" }, 400);
+      if (await lastAdmin()) return json(request, env, { error: "last_admin", message: "管理者が1人もいなくなるので，変えられません" }, 400);
+      user.role = body.role;
+      changes.push(`役割を${ROLES[body.role]}に`);
+    }
+    let password = null;
+    if (body.resetPassword) {
+      password = tempPassword();
+      Object.assign(user, await makeHash(password, env), { mustChange: true });
+      await deleteSessions(env, id);
+      changes.push("仮のパスワードを出し直し");
+    }
+    if (body.unlock) {
+      await env.ACCOUNTS.delete(`lock:${id}`);
+      changes.push("ロックを解除");
+    }
+    await putUser(env, user);
+    if (changes.length) await writeLog(env, me, "account_update", `${id}：${changes.join("，")}`);
+    return json(request, env, { user: publicUser(user), password });
+  }
+  if (request.method === "DELETE") {
+    if (id === me) return json(request, env, { error: "self", message: "自分のアカウントは削除できません．ほかの管理者に頼んでください" }, 400);
+    if (await lastAdmin()) return json(request, env, { error: "last_admin", message: "管理者が1人もいなくなるので，削除できません" }, 400);
+    await env.ACCOUNTS.delete(`user:${id}`);
+    await env.ACCOUNTS.delete(`lock:${id}`);
+    await deleteSessions(env, id);
+    await writeLog(env, me, "account_delete", `${id}（${user.name}）`);
+    return json(request, env, { ok: true });
+  }
+  return json(request, env, { error: "method" }, 405);
+}
+
+// ===== /log（管理者だけ） =====
+async function auditLog(request, url, env) {
+  if (request.method === "OPTIONS") return preflight(request, env);
+  if (!env.ACCOUNTS) return json(request, env, { error: "not_configured", message: "ID とパスワードのログインの準備（ACCOUNTS）がまだです" }, 501);
+  const who = await authorize(request, env, { admin: true });
+  if (who instanceof Response) return who;
+  const limit = Math.min(1000, Math.max(1, parseInt(url.searchParams.get("limit") || "300", 10) || 300));
+  const page = await env.ACCOUNTS.list({ prefix: "log:", limit });
+  return json(request, env, { items: page.keys.map((k) => ({ id: k.name, ...(k.metadata || {}) })) });
+}
+
+// ===== /gh/…（GitHub への読み書きを代わりに行う） =====
+// 編集画面が使う操作だけを通す．リポジトリとブランチ（main）はここで決める
+const GH_RULES = [
+  ["GET", /^contents(\/[^?]*)?$/],
+  ["GET", /^git\/ref\/heads\/main$/],
+  ["GET", /^git\/commits\/[0-9a-f]{40}$/],
+  ["POST", /^git\/blobs$/],
+  ["POST", /^git\/trees$/],
+  ["POST", /^git\/commits$/],
+  ["PATCH", /^git\/refs\/heads\/main$/],
+  ["GET", /^commits$/],
+  ["GET", /^actions\/runs$/],
+];
+// 編集画面から書き換えてはいけない場所（自動の仕組みと，この Worker のコード）
+const PROTECTED_PATH = /^(\.github|auth-worker)(\/|$)/;
+
+async function githubProxy(request, url, env) {
+  if (request.method === "OPTIONS") return preflight(request, env);
+  if (!originOk(request, env)) return json(request, env, { error: "origin", message: "この画面からは使えません" }, 403);
+  const who = await authorize(request, env, { sessionOnly: true });
+  if (who instanceof Response) return who;
+  if (!env.GITHUB_TOKEN) return json(request, env, { error: "not_configured", message: "GitHub に保存する鍵（GITHUB_TOKEN）がまだ入っていません" }, 501);
+
+  const repo = env.GITHUB_REPO || "pyonp4/shigei-lab";
+  const prefix = `/gh/repos/${repo}/`;
+  const rest = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : "";
+  const refused = () => json(request, env, { error: "not_allowed", message: "この操作は編集画面からはできません" }, 403);
+  if (!rest || rest.includes("..") || !GH_RULES.some(([m, re]) => m === request.method && re.test(rest))) return refused();
+
+  let body;
+  let message = "";
+  if (request.method !== "GET") {
+    const text = await request.text();
+    if (text.length > 50 * 1024 * 1024) return json(request, env, { error: "too_large", message: "ファイルが大きすぎます" }, 413);
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return json(request, env, { error: "bad_request", message: "送った中身が読めませんでした" }, 400);
+    }
+    if (rest === "git/trees") {
+      const tree = Array.isArray(data.tree) ? data.tree : [];
+      if (tree.some((t) => PROTECTED_PATH.test(String(t.path || "")) || t.mode !== "100644" || t.type !== "blob")) return refused();
+      data = { base_tree: String(data.base_tree || ""), tree };
+    }
+    if (rest === "git/commits") {
+      // 書いた人は，編集画面から送られた名前ではなく，ログインしている人にする
+      message = String(data.message || "").slice(0, 2000);
+      data = {
+        message,
+        tree: String(data.tree || ""),
+        parents: (Array.isArray(data.parents) ? data.parents : []).map(String).slice(0, 1),
+        author: { name: who.user.name, email: `${who.user.id}@users.shigei-lab.invalid`, date: new Date().toISOString() },
+      };
+    }
+    if (rest.startsWith("git/refs/")) data = { sha: String(data.sha || ""), force: false };
+    body = JSON.stringify(data);
+  }
+
+  const res = await fetch(`https://api.github.com/repos/${repo}/${rest}${url.search}`, {
+    method: request.method,
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      "user-agent": "shigei-lab-admin",
+      "x-github-api-version": "2022-11-28",
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body,
+  });
+  if (res.status === 401) {
+    return json(request, env, { error: "github_token", message: "研究室用の GitHub の鍵が切れているか間違っています．管理者に GITHUB_TOKEN を入れ直してもらってください" }, 502);
+  }
+  if (res.ok && rest === "git/commits") await writeLog(env, who.user.id, "save", message.split("\n")[0]);
+  return new Response(res.body, {
+    status: res.status,
+    headers: { "content-type": res.headers.get("content-type") || "application/json", "cache-control": "no-store", ...corsHeaders(request, env) },
+  });
 }
