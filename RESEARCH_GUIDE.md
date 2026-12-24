@@ -190,7 +190,7 @@ HTML の編集に慣れていなければ、原稿を江藤・山下に渡すだ
    | `<div class="lead-box">` | ⑤ リード文 |
    | `<strong>Keywords：</strong><br>` の段落 | ⑥ キーワード（下の例のように書き換える） |
    | `<h2>はじめに</h2>` から `<h2>研究業績</h2>` の一覧まで | ⑦〜⑩。お手本の「今後の展望」「研究業績」の節は消し、参考文献があればその位置に置く |
-   | `<aside class="research-side">` | 「他の研究」に、自分以外の研究ページへのリンクを書く |
+   | `<aside class="research-side">` | 「他の研究」は自動で作られるので、手で書かない。`research:side:start` と `research:side:end` の目印は残し、その間を直接書き換えない |
 
    キーワードの段落は、次のように書きます。
    ```html
@@ -214,8 +214,10 @@ HTML の編集に慣れていなければ、原稿を江藤・山下に渡すだ
    ```
    - Google フォームでアップロードされた画像は、フォームの持ち主の Google ドライブに保存されます。そこからダウンロードして使います。
 5. **一覧ページへの追加**：`docs/research.html` の自分の分野の欄に、カードを追加します。今ある `<a class="card" href="research1.html">` をまねて書きます。
-6. `README.md` の「ファイル構成と担当」の表に、自分のページを1行足します。
-7. 作業ブランチを作って push し、プルリクエストを出します（`CLAUDE.md` の作業ルールを参照）。
+6. **研究のデータ**：`content/research/research1.md` をコピーして `content/research/research3.md` のような名前で保存し、自分の研究の内容に書き換えます。`page` は手順1で付けたファイル名、`order` は並び順の番号です。`hidden: true` にすると、ほかのページの「他の研究」に出ません。
+   - push すると、すべての研究ページの「他の研究」が GitHub Actions で自動で作り直されます。手元で作り直すときは `npm run build:research`、確かめるだけのときは `npm run check:research` を実行します。
+7. `README.md` の「ファイル構成と担当」の表に、自分のページを1行足します。
+8. 作業ブランチを作って push し、プルリクエストを出します（`CLAUDE.md` の作業ルールを参照）。
 
 ---
 
