@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-en="Research | Shigei Lab">研究紹介 | 重井研究室</title>
-  <meta name="description" content="重井研究室の研究を「画像・映像識別」「IoT」「自然言語処理」「電気・電子」の4分野に分けて紹介するページです．">
+  <meta name="description" content="重井研究室の研究を分野ごとに紹介するページです．">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap">
@@ -31,10 +31,12 @@
           <li class="has-submenu">
             <a href="research.html" aria-current="page" data-en="Research">研究紹介</a>
             <ul class="submenu">
-              <li><a href="research.html#vision" data-en="Image &amp; Video Recognition">画像・映像識別</a></li>
-              <li><a href="research.html#iot" data-en="IoT">IoT</a></li>
+              <!-- research:menu:start -->
+              <li><a href="research.html#vision" data-en="Image &amp;amp; Video Recognition">画像・映像識別</a></li>
+              <li><a href="research.html#iot">IoT</a></li>
               <li><a href="research.html#nlp" data-en="Natural Language Processing">自然言語処理</a></li>
-              <li><a href="research.html#ee" data-en="Electrical &amp; Electronic Engineering">電気・電子</a></li>
+              <li><a href="research.html#ee" data-en="Electrical &amp;amp; Electronic Engineering">電気・電子</a></li>
+              <!-- research:menu:end -->
             </ul>
           </li>
           <li><a href="seminar.html" data-en="Seminars">ゼミ紹介</a></li>
@@ -80,7 +82,7 @@
       <div class="container">
         <span class="label">RESEARCH</span>
         <h1 data-en="Research">研究紹介</h1>
-        <p data-en="Our research spans four areas: image &amp; video recognition, IoT, natural language processing, and electrical &amp; electronic engineering.">重井研究室では「画像・映像識別」「IoT」「自然言語処理」「電気・電子」の4つの分野で研究を行っています．</p>
+        <p data-en="Explore our research by area.">重井研究室の研究を分野ごとに紹介します．</p>
       </div>
     </section>
 
@@ -88,21 +90,22 @@
     <nav class="category-nav" aria-label="研究分野">
       <div class="container">
         <ul>
-          <li><a href="#vision"><span class="category-nav__en">IMAGE &amp; VIDEO</span><span data-en="Image &amp; Video Recognition">画像・映像識別</span></a></li>
+          <!-- research:nav:start -->
+          <li><a href="#vision"><span class="category-nav__en">IMAGE &amp; VIDEO</span><span data-en="Image &amp;amp; Video Recognition">画像・映像識別</span></a></li>
           <li><a href="#iot"><span class="category-nav__en">IoT</span><span data-en="Internet of Things">IoT</span></a></li>
           <li><a href="#nlp"><span class="category-nav__en">NLP</span><span data-en="Natural Language Processing">自然言語処理</span></a></li>
-          <li><a href="#ee"><span class="category-nav__en">ELECTRICAL &amp; ELECTRONIC</span><span data-en="Electrical &amp; Electronic Engineering">電気・電子</span></a></li>
+          <li><a href="#ee"><span class="category-nav__en">ELECTRICAL &amp; ELECTRONIC</span><span data-en="Electrical &amp;amp; Electronic Engineering">電気・電子</span></a></li>
+          <!-- research:nav:end -->
         </ul>
       </div>
     </nav>
 
-    <!-- ===== 画像・映像識別 ===== -->
+    <!-- research:areas:start -->
     <section class="section research-category" id="vision" aria-labelledby="vision-title">
       <div class="container">
         <span class="category-label">IMAGE &amp; VIDEO</span>
-        <h2 class="section-title" id="vision-title" data-en="Image &amp; Video Recognition">画像・映像識別</h2>
+        <h2 class="section-title" id="vision-title" data-en="Image &amp;amp; Video Recognition">画像・映像識別</h2>
         <p class="section-lead" data-en="We use deep learning to find objects and judge their condition in images and videos such as surgical footage, maps and photos of structures. The aim is to automate work in medicine, disaster prevention and infrastructure inspection that takes time and experience when done by eye. We also work on detecting cracks in concrete.">手術映像や地図，構造物の写真などの画像・映像から，深層学習で対象を見つけたり状態を判定したりする研究です．医療・防災・インフラ点検など，人の目で確認するには時間や経験が必要な作業の自動化を目指しています．コンクリートのひび割れ検出にも取り組んでいます．</p>
-        <!-- research:cards:vision:start ここから research:cards:vision:end までは自動で作る（content/research/ を編集する．直接書き換えない） -->
         <div class="card-grid card-grid--3">
           <a class="card" href="research1.html">
             <img class="card-img" src="images/research1/card_tas.png" width="717" height="403" alt="">
@@ -132,44 +135,35 @@
             </div>
           </a>
         </div>
-        <!-- research:cards:vision:end -->
       </div>
     </section>
 
-    <!-- ===== IoT ===== -->
     <section class="section section--sub research-category" id="iot" aria-labelledby="iot-title">
       <div class="container">
         <span class="category-label">IoT</span>
         <h2 class="section-title" id="iot-title" data-en="IoT">IoT</h2>
         <p class="section-lead" data-en="We use AI to make the most of data collected by sensors and networked devices. By compensating for the accuracy of low-cost sensors and running AI on small devices, we aim for systems that work in everyday places.">センサやネットワークでつながった機器から集めたデータを，AIで活用する研究です．安価なセンサの精度を補ったり，小型の機器でAIを動かしたりして，身近な場所で使える仕組みを目指しています．</p>
-        <!-- research:cards:iot:start ここから research:cards:iot:end までは自動で作る（content/research/ を編集する．直接書き換えない） -->
         <div class="notice">
           <p data-en="Research introductions in this area are coming soon.">この分野の研究紹介は準備中です．</p>
         </div>
-        <!-- research:cards:iot:end -->
       </div>
     </section>
 
-    <!-- ===== 自然言語処理 ===== -->
     <section class="section research-category" id="nlp" aria-labelledby="nlp-title">
       <div class="container">
         <span class="category-label">NLP</span>
         <h2 class="section-title" id="nlp-title" data-en="Natural Language Processing">自然言語処理</h2>
-        <!-- research:cards:nlp:start ここから research:cards:nlp:end までは自動で作る（content/research/ を編集する．直接書き換えない） -->
         <div class="notice">
           <p data-en="Research introductions in this area are coming soon.">この分野の研究紹介は準備中です．</p>
         </div>
-        <!-- research:cards:nlp:end -->
       </div>
     </section>
 
-    <!-- ===== 電気・電子 ===== -->
     <section class="section section--sub research-category" id="ee" aria-labelledby="ee-title">
       <div class="container">
         <span class="category-label">ELECTRICAL &amp; ELECTRONIC</span>
-        <h2 class="section-title" id="ee-title" data-en="Electrical &amp; Electronic Engineering">電気・電子</h2>
+        <h2 class="section-title" id="ee-title" data-en="Electrical &amp;amp; Electronic Engineering">電気・電子</h2>
         <p class="section-lead" data-en="We apply machine learning to the design and analysis of electrical and electronic devices.">電気・電子機器の設計や解析に，機械学習を活かす研究です．</p>
-        <!-- research:cards:ee:start ここから research:cards:ee:end までは自動で作る（content/research/ を編集する．直接書き換えない） -->
         <div class="card-grid card-grid--3">
           <a class="card" href="research4.html">
             <img class="card-img" src="images/research4/card.png" width="800" height="450" alt="">
@@ -181,9 +175,9 @@
             </div>
           </a>
         </div>
-        <!-- research:cards:ee:end -->
       </div>
     </section>
+    <!-- research:areas:end -->
   </main>
 
   <!-- ===== お問い合わせ（全ページ共通・フッターの直前） ===== -->

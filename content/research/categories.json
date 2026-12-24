@@ -1,0 +1,29 @@
+{
+  "vision": {
+    "ja": "画像・映像識別",
+    "en": "Image & Video Recognition",
+    "tag": "IMAGE & VIDEO",
+    "lead_ja": "手術映像や地図，構造物の写真などの画像・映像から，深層学習で対象を見つけたり状態を判定したりする研究です．医療・防災・インフラ点検など，人の目で確認するには時間や経験が必要な作業の自動化を目指しています．コンクリートのひび割れ検出にも取り組んでいます．",
+    "lead_en": "We use deep learning to find objects and judge their condition in images and videos such as surgical footage, maps and photos of structures. The aim is to automate work in medicine, disaster prevention and infrastructure inspection that takes time and experience when done by eye. We also work on detecting cracks in concrete."
+  },
+  "iot": {
+    "ja": "IoT",
+    "en": "IoT",
+    "tag": "IoT",
+    "nav_en": "Internet of Things",
+    "lead_ja": "センサやネットワークでつながった機器から集めたデータを，AIで活用する研究です．安価なセンサの精度を補ったり，小型の機器でAIを動かしたりして，身近な場所で使える仕組みを目指しています．",
+    "lead_en": "We use AI to make the most of data collected by sensors and networked devices. By compensating for the accuracy of low-cost sensors and running AI on small devices, we aim for systems that work in everyday places."
+  },
+  "nlp": {
+    "ja": "自然言語処理",
+    "en": "Natural Language Processing",
+    "tag": "NLP"
+  },
+  "ee": {
+    "ja": "電気・電子",
+    "en": "Electrical & Electronic Engineering",
+    "tag": "ELECTRICAL & ELECTRONIC",
+    "lead_ja": "電気・電子機器の設計や解析に，機械学習を活かす研究です．",
+    "lead_en": "We apply machine learning to the design and analysis of electrical and electronic devices."
+  }
+}

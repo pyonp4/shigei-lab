@@ -158,6 +158,7 @@ test("研究の本文：危ないものがあると build-research.mjs はエラ
   const list = readFileSync(join(ROOT, "docs/research.html"), "utf8");
   const res = runBuild("build-research.mjs", {
     "content/research/research1.md": md,
+    "content/research/categories.json": { copyFrom: "content/research/categories.json" },
     "scripts/research-page.html": { copyFrom: "scripts/research-page.html" },
     "docs/research.html": list,
     "docs/data/.keep": "",
@@ -219,4 +220,27 @@ test("お問い合わせ：Turnstile と送り先の Worker を許可してい�
   assert.ok(csp["connect-src"].includes("https://shigei-lab-auth.shigei-pluto.workers.dev"));
   const form = readFileSync(join(ROOT, "docs/contact.html"), "utf8").match(/data-endpoint="([^"]+)"/);
   assert.ok(form && csp["connect-src"].includes(new URL(form[1]).origin), "フォームの送り先（data-endpoint）を connect-src で許可している");
+});
+
+test("追加した分野へカードを移し，分野名を日英とも文字として表示する", () => {
+  const src = readFileSync(join(ROOT, "content/research/research1.md"), "utf8");
+  const head = src.match(/^---\r?\n([\s\S]*?)\r?\nbody_ja:/)[1];
+  const image = head.match(/^  image: (.+)$/m)[1].trim();
+  const categories = JSON.parse(readFileSync(join(ROOT, "content/research/categories.json"), "utf8"));
+  categories["area-test"] = { ja: "研究<例>", en: "Test <em>area</em>", tag: "Test" };
+  const res = runBuild("build-research.mjs", {
+    "content/research/research1.md": `---\n${head.replace(/^category: .+$/m, "category: area-test").replace(/^hidden: .+$/m, "hidden: false")}\nbody_ja: 本文\n---\n`,
+    "content/research/categories.json": JSON.stringify(categories),
+    "scripts/research-page.html": { copyFrom: "scripts/research-page.html" },
+    "docs/research.html": { copyFrom: "docs/research.html" },
+    [`docs/${image}`]: { copyFrom: `docs/${image}` },
+    "docs/data/.keep": "",
+  }, ["docs/research.html", "docs/research1.html"]);
+  assert.equal(res.status, 0, res.stderr);
+  const list = res.out["docs/research.html"];
+  assert.match(list, /href="#area-test"/);
+  assert.match(list, /id="area-test"[^]*?class="card" href="research1.html"/);
+  for (const html of Object.values(res.out)) {
+    assert.match(html, /href="research.html#area-test" data-en="Test &amp;lt;em&amp;gt;area&amp;lt;\/em&amp;gt;">研究&lt;例&gt;/);
+  }
 });

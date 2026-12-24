@@ -1,5 +1,6 @@
-// 編集画面のラボニュースの追加・見え方の確認・保存（お試しモード）（#130）
+// 編集画面のラボニュース・研究の追加・見え方の確認・保存（お試しモード）（#130）
 // お試しモードの保存は GitHub に送らず，保存しようとした中身を window.demoCommits に入れるだけ（手元のファイルも変わらない）
+import { readResearch } from "./helpers.js";
 import { test, expect } from "./fixtures.js";
 
 const NEWS = {
@@ -11,9 +12,9 @@ const NEWS = {
 const demoCommits = (page) => page.evaluate(() => window.demoCommits || []);
 
 // お試しモードでは保存しても手元のファイルはできないので，保存の直後に新しいファイルを読み直すと見つからない．
-// 本番（GitHub に保存した後）と同じく読み直せるよう，まだ手元にないニュースのファイルは，保存しようとした中身（demoCommits）を返す
+// 本番（GitHub に保存した後）と同じく読み直せるよう，ニュースや研究のファイルは，保存しようとした中身（demoCommits）を返す
 async function serveSavedFiles(page) {
-  await page.route(/\/content\/news\/[^/]+\.md(\?.*)?$/, async (route) => {
+  await page.route(/\/content\/(?:news|research)\/[^/]+\.(?:md|json)(\?.*)?$/, async (route) => {
     const path = new URL(route.request().url()).pathname.replace(/^.*?\/content\//, "content/");
     const saved = await page.evaluate((p) => {
       const files = (window.demoCommits || []).flatMap((c) => c.files);
@@ -114,4 +115,47 @@ test("必須の項目が足りないときは，直すところを示して保�
   await expect(page.getByRole("dialog", { name: "保存できません" })).not.toContainText("タイトル（英語）を書いてください");
   expect(await demoCommits(page)).toEqual([]);
   await expect(page.locator("main h1")).toHaveText("ニュースを追加");
+});
+
+test("研究の分野を続けて追加し，保存した分野を新規研究でも選べる", async ({ page }) => {
+  await serveSavedFiles(page);
+  const [{ file, category }] = readResearch();
+  await page.goto(`admin/?demo#/research/${file}`);
+  const add = page.getByRole("button", { name: "＋ 分野を追加" });
+  const dialog = page.getByRole("dialog", { name: "分野を追加" });
+  const submit = dialog.getByRole("button", { name: "追加する" });
+  const name = dialog.getByLabel("分野名（日本語）");
+  await add.click();
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toContainText("分野名を書いてください");
+  await name.fill("架空の分野A");
+  await dialog.getByLabel("分野名（英語）").fill("Test & Example");
+  await submit.click();
+  const first = page.getByRole("radio", { name: "架空の分野A" });
+  await expect(first).toBeChecked();
+  await add.click();
+  await name.fill(" 架空の分野A ");
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toContainText("同じ名前");
+  await name.fill("架空の分野B");
+  await submit.click();
+  await expect(page.getByRole("radio", { name: "架空の分野B" })).toBeChecked();
+  await page.getByRole("radio").and(page.locator(`[value="${category}"]`)).check();
+  await expect(page.getByRole("button", { name: "保存する" })).toBeEnabled();
+  await first.check();
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.locator("#toast")).toContainText("保存しました");
+  const [commit] = await demoCommits(page);
+  const path = "content/research/categories.json";
+  expect(commit.expect[path]).toBe("demo");
+  const categories = JSON.parse(commit.files.find((f) => f.path === path).text);
+  const id = await first.getAttribute("value");
+  expect(categories[id]).toMatchObject({ ja: "架空の分野A", en: "Test & Example" });
+  expect(commit.files.find((f) => f.path.endsWith(".md")).text).toContain(`category: ${id}`);
+  await page.evaluate(() => { location.hash = "#/research/new"; });
+  await expect(page.locator("main h1")).toHaveText("研究を追加");
+  await first.check();
+  await add.click();
+  await dialog.getByRole("button", { name: "やめる" }).click();
+  await expect(first).toBeChecked();
 });
