@@ -1,11 +1,34 @@
 # 手元のパソコンで worker.js を試すときだけ使う設定（npx wrangler dev）．README の「手元で試す」を参照
-# 本番の Worker（shigei-lab-auth）には，README の手順どおり Cloudflare の画面から反映する．
+# 本番の Worker（shigei-lab-auth）は wrangler.production.toml を使い，GitHub Actions の「Cloudflare Worker のデプロイ」で更新する．
 # 間違えて wrangler deploy しても本番を上書きしないよう，名前を変えてある
 name = "shigei-lab-auth-local"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
-# お問い合わせの保管庫．手元では仮のもの（.wrangler/ の中）になり，本番の KV にはつながらない
+# お問い合わせ・アカウントの保管庫．手元では仮のもの（.wrangler/ の中）になり，本番の KV にはつながらない
 [[kv_namespaces]]
 binding = "MESSAGES"
 id = "local-messages"
+
+[[kv_namespaces]]
+binding = "ACCOUNTS"
+id = "local-accounts"
+
+# お問い合わせの送りすぎを止める仕組み（本番と同じ値．手元では仮のものになる）
+[[ratelimits]]
+name = "CONTACT_TRY"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "CONTACT_SEND"
+namespace_id = "1002"
+simple = { limit = 1, period = 60 }
+
+[[durable_objects.bindings]]
+name = "CONTACT_QUOTA"
+class_name = "ContactQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ContactQuota"]

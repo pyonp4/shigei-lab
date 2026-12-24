@@ -1,0 +1,45 @@
+# 本番の Worker（shigei-lab-auth）の設定．GitHub Actions の「Cloudflare Worker のデプロイ」だけが使う（README を参照）
+#
+# ここに書いていない設定は，Cloudflare の画面で入れたものがそのまま残る
+#   ・鍵（Secret）：GITHUB_CLIENT_SECRET，CF_API_TOKEN，TURNSTILE_SECRET_KEY，GITHUB_TOKEN など
+#   ・文字の変数（Text）：GITHUB_CLIENT_ID，ALLOWED_RETURN，CF_ACCOUNT_ID，CONTACT_DAILY_LIMIT など（keep_vars = true）
+# 保管庫（KV）・頻度制限・Durable Object のつなぎ方（Bindings）は，ここに書いたものだけになる．
+# Cloudflare の画面でバインディングを足しても，次のデプロイで消えるので，足すときはここに書く
+name = "shigei-lab-auth"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+keep_vars = true
+
+# 保管庫（Workers KV）．id は Cloudflare の「ストレージとデータベース → Workers KV」の一覧に出る（鍵ではない）
+[[kv_namespaces]]
+binding = "MESSAGES"
+id = "04c5969b67c649f4944aca5d2f0ac142"
+
+[[kv_namespaces]]
+binding = "ACCOUNTS"
+id = "e6ef6d0641b04d369c32278475fe8662"
+
+# お問い合わせの送りすぎを止める（Workers Rate Limiting．同じ送信元ごと．period は 10 か 60 秒だけ）
+#   CONTACT_TRY  … 送る試み（入力の誤りやロボット対策の失敗も含む）
+#   CONTACT_SEND … ロボット対策に通った送信
+# namespace_id はこのアカウントの中で制限を区別する番号（数字の文字列）．ほかの Worker と同じ番号にしない
+[[ratelimits]]
+name = "CONTACT_TRY"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "CONTACT_SEND"
+namespace_id = "1002"
+simple = { limit = 1, period = 60 }
+
+# サイト全体の 1日の受付件数を数える（SQLite の Durable Object．無料プランで使える）
+[[durable_objects.bindings]]
+name = "CONTACT_QUOTA"
+class_name = "ContactQuota"
+
+# Durable Object の作成の記録．一度デプロイしたものは書き換えたり消したりしない（足すときは v2 を下に足す）
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ContactQuota"]
