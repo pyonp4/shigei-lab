@@ -1,0 +1,28 @@
+# Dependabot：使っている部品（npm のパッケージと GitHub Actions）の新しい版を，週に1回 PR で知らせる（#100）
+# 危ない不具合（脆弱性）が見つかった部品は，GitHub の設定で「Dependabot security updates」を有効にすると，週を待たずに PR が来る
+# docs/admin/vendor/ に置いた部品は Dependabot では見られないので，README の「セキュリティ」の手順で確かめる
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 5
+    groups:
+      # 小さな更新（パッチ・マイナー）は1つの PR にまとめる
+      minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "update:"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "update:"

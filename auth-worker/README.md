@@ -1,8 +1,8 @@
 # 編集画面のログインの仲立ち（Cloudflare Worker）
 
-研究室サイトの編集画面（`docs/admin/`，公開先は https://pyonp4.github.io/shigei-lab/admin/ ）のログインを動かすための小さなプログラムです．ログインIDとパスワードでのログイン（7）と，これまでの「GitHubでログイン」の両方を受け持ちます．
+研究室サイトの編集画面（`docs/admin/`，公開先は https://pyonp4.github.io/shigei-lab/admin/ ）のログインと，GitHub への読み書きを動かすための小さなプログラムです．ログインIDとパスワードでのログイン（7）と，「GitHubでログイン」（2・[11](#11-github-app-に切り替える)）の両方を受け持ちます．
 
-GitHub のログインでは，最後に「秘密の鍵（Client secret）」を使う必要があります．秘密の鍵は誰でも見られるサイトには置けないので，Cloudflare Workers（無料）にこのプログラムを置いて，鍵を預けます．
+GitHub の秘密の鍵（GitHub App の秘密鍵や Client secret）は，誰でも見られるサイトには置けません．そこで Cloudflare Workers（無料）にこのプログラムを置いて，鍵を預けます．編集画面（ブラウザ）には GitHub の鍵も合言葉（トークン）も渡さず，GitHub への読み書きは，すべてこの Worker が代わりに行います．
 
 - プログラム：`worker.js`（1つのファイルだけ）
 - 費用：無料（Workers の無料枠は1日10万回まで．ログインは1日に数回）
@@ -49,23 +49,17 @@ GitHub のログインでは，最後に「秘密の鍵（Client secret）」を
 4. 「コードを編集（Edit code）」を開き，中身をすべて消して `worker.js` の中身を貼り付け，「デプロイ（Deploy）」
 5. Worker の URL（例：`https://shigei-lab-auth.○○○.workers.dev`）を控える
 
-### 2. GitHub に OAuth App を登録する
-1. GitHub の右上のアイコン →「Settings」→ 左の一番下「Developer settings」→「OAuth Apps」→「New OAuth App」
-   （研究室の Organization に移したときは，Organization の Settings → Developer settings で作る）
-2. 次のように入れて「Register application」
-   - Application name：`重井研究室 編集画面`
-   - Homepage URL：`https://pyonp4.github.io/shigei-lab/`
-   - Authorization callback URL：`https://shigei-lab-auth.○○○.workers.dev/callback`（1-5 の URL の後ろに `/callback`）
-3. 表示された「Client ID」を控える
-4. 「Generate a new client secret」を押し，表示された「Client secret」を控える（この画面を閉じると二度と見られない）
+### 2. GitHub App を登録する
+「GitHubでログイン」と，研究室の GitHub への読み書きに使う GitHub App を作る．手順は [11. GitHub App に切り替える](#11-github-app-に切り替える) の 11-1〜11-3 と同じ（callback URL の `https://shigei-lab-auth.shigei-pluto.workers.dev` は，1-5 で控えた URL にする）．
 
 ### 3. Worker に鍵を預ける
-Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシークレット（Variables and Secrets）」→「追加（Add）」で，次の3つを入れて「デプロイ（Deploy）」
+Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシークレット（Variables and Secrets）」→「追加（Add）」で，次を入れて「デプロイ（Deploy）」
 
 | 名前 | 種類 | 値 |
 |---|---|---|
-| `GITHUB_CLIENT_ID` | テキスト | 2-3 の Client ID |
-| `GITHUB_CLIENT_SECRET` | **シークレット（Secret）** | 2-4 の Client secret |
+| `GITHUB_CLIENT_ID` | テキスト | GitHub App の Client ID（11-2） |
+| `GITHUB_CLIENT_SECRET` | **シークレット（Secret）** | GitHub App の Client secret（11-2） |
+| `GITHUB_APP_PRIVATE_KEY` | **シークレット（Secret）** | GitHub App の秘密鍵（11-2 でダウンロードした .pem ファイルの中身） |
 | `ALLOWED_RETURN` | テキスト | `https://pyonp4.github.io/shigei-lab/admin/` |
 
 手元のパソコンでも試すときは，`ALLOWED_RETURN` をカンマでつないで `https://pyonp4.github.io/shigei-lab/admin/,http://localhost:8765/docs/admin/` にする．
@@ -122,9 +116,11 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
 - 返信し終えて要らなくなったものは，編集画面で削除する（フォームにも「対応が終わって不要になったものは削除します」と書いてある）．
 
 ### 7. ログインIDとパスワードでログインできるようにする（Workers KV．無料）
-GitHub のアカウントがない人も，ログインIDとパスワードで編集画面に入れるようにする．保存は，この Worker が「研究室用の GitHub の鍵」を使って代わりに行う（ブラウザには鍵を渡さない）．
+GitHub のアカウントがない人も，ログインIDとパスワードで編集画面に入れるようにする．保存は，この Worker が「研究室の GitHub の鍵」を使って代わりに行う（ブラウザには鍵を渡さない）．
 
-1. 研究室用の GitHub の鍵を作る
+研究室の GitHub の鍵は，GitHub App（2・11）を使う．GitHub App の秘密鍵（`GITHUB_APP_PRIVATE_KEY`）が入っていれば，下の 7-1 と `GITHUB_TOKEN` は要らない．7-1 は，GitHub App に切り替える前のやり方（PAT）として残している．
+
+1. （GitHub App を使うときは飛ばす）研究室用の GitHub の鍵（PAT）を作る
    - GitHub（リポジトリの持ち主のアカウント）の「Settings」→「Developer settings」→「Personal access tokens」→「Fine-grained tokens」→「Generate new token」
    - Token name：`shigei-lab-admin`，Expiration：1年（366 days）
    - Repository access：「Only select repositories」で `pyonp4/shigei-lab` だけ
@@ -134,8 +130,8 @@ GitHub のアカウントがない人も，ログインIDとパスワードで�
    - 6-1 と同じ手順で，名前 `shigei-lab-accounts` の KV を作る
    - Worker の「バインディング（Bindings）」→「追加」→「KV 名前空間」で，変数名 `ACCOUNTS`，KV 名前空間 `shigei-lab-accounts`
 3. Worker の「設定（Settings）」→「変数とシークレット（Variables and Secrets）」に次を入れる
-   - `GITHUB_TOKEN`（種類：Secret）：7-1 でコピーした鍵
-   - `GITHUB_TOKEN_EXPIRES`（種類：Text）：鍵の期限の日付（例：`2027-12-24`）．30日前からダッシュボードに知らせが出る
+   - （GitHub App を使うときは要らない）`GITHUB_TOKEN`（種類：Secret）：7-1 でコピーした鍵
+   - （同じく要らない）`GITHUB_TOKEN_EXPIRES`（種類：Text）：鍵の期限の日付（例：`2027-12-24`）．PAT を使っている間だけ，30日前からダッシュボードに知らせが出る
    - `SETUP_CODE`（種類：Secret）：最初の管理者を作るときの合言葉．自分で決めた20文字ほどの文字（例：言葉を4つつなげたもの）
 4. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で最新の `worker.js` を公開する
 5. 最初の管理者を作る
@@ -248,18 +244,117 @@ Worker 全体の呼び出し回数やエラーの数は，同じ画面の「Metr
 | `CONTACT_TRY`・`CONTACT_SEND` | Rate Limiting | `wrangler.production.toml` | 送信元ごとの制限（9） |
 | `CONTACT_QUOTA` | Durable Object | `wrangler.production.toml` | 1日の受付件数（9） |
 | Workers Logs | 記録 | `wrangler.production.toml` | 上の記録 |
-| `GITHUB_CLIENT_ID`・`ALLOWED_RETURN` | Text | Cloudflare の画面 | GitHub でログイン（2，3） |
-| `GITHUB_CLIENT_SECRET` | Secret | Cloudflare の画面 | GitHub でログイン（3） |
+| `GITHUB_CLIENT_ID`・`ALLOWED_RETURN` | Text | Cloudflare の画面 | GitHub でログイン・GitHub App（2，3，11） |
+| `GITHUB_CLIENT_SECRET` | Secret | Cloudflare の画面 | GitHub でログイン（3，11） |
+| `GITHUB_APP_PRIVATE_KEY` | Secret | Cloudflare の画面 | GitHub App の秘密鍵．研究室の GitHub への読み書き（3，11） |
+| `GITHUB_APP_ID` | Text | Cloudflare の画面 | （なくてもよい）GitHub App の App ID．入れないときは `GITHUB_CLIENT_ID` で名乗る（11） |
 | `CF_ACCOUNT_ID`・`CF_SITE_TAG`・`SITE_HOST` | Text | Cloudflare の画面 | アクセス解析（5） |
 | `CF_API_TOKEN` | Secret | Cloudflare の画面 | アクセス解析（5） |
-| `GITHUB_TOKEN` | Secret | Cloudflare の画面 | ID とパスワードのログインでの保存（7） |
-| `GITHUB_TOKEN_EXPIRES`・`PBKDF2_ITER` | Text | Cloudflare の画面 | 鍵の期限・パスワードの計算回数（7） |
+| `GITHUB_TOKEN` | Secret | Cloudflare の画面 | GitHub App に切り替える前の鍵（PAT）．`GITHUB_APP_PRIVATE_KEY` があるときは使わない（7，11） |
+| `GITHUB_TOKEN_EXPIRES` | Text | Cloudflare の画面 | PAT の期限（7）．GitHub App に切り替えたら消す |
+| `PBKDF2_ITER` | Text | Cloudflare の画面 | パスワードの計算回数（7） |
 | `TURNSTILE_SECRET_KEY` | Secret | Cloudflare の画面 | ロボット対策（8） |
 | `TURNSTILE_HOSTNAMES` | Text | Cloudflare の画面 | ロボット対策（8） |
 | `CONTACT_DAILY_LIMIT` | Text | Cloudflare の画面 | 1日の上限（9） |
 | `CLOUDFLARE_ACCOUNT_ID`・`CLOUDFLARE_API_TOKEN` | Secret | GitHub の `cloudflare-production` | デプロイ用（[GitHub Actions からデプロイする](#github-actions-からデプロイする)） |
 
 Worker の名前（`shigei-lab-auth`）と URL（`https://shigei-lab-auth.shigei-pluto.workers.dev`）は，デプロイしても変わらない．
+
+## 11. GitHub App に切り替える
+「GitHubでログイン」の OAuth App と，研究室用の鍵（PAT，`GITHUB_TOKEN`）の2つを，GitHub App 1つにまとめる．GitHub App は研究室のリポジトリ（`pyonp4/shigei-lab`）だけに入れ，権限も編集画面に要るものだけにする．PAT と違って期限がないので，1年ごとに作り直す手間もなくなる．
+
+**秘密鍵（.pem），Client secret，PAT は，だれにも送らない．** 研究室の人にも，チャットにも，Claude などの AI にも送らない．入れる先は，GitHub と Cloudflare の画面だけ．
+
+### 11-0. 先に Worker を新しくする
+GitHub App を使える `worker.js` が `main` に入っていることを確かめ，[GitHub Actions からデプロイする](#github-actions-からデプロイする) の「コードの更新方法」で公開する．
+新しい Worker は，`GITHUB_APP_PRIVATE_KEY` が入るまでは，これまでどおり PAT（`GITHUB_TOKEN`）で保存する．なので，この時点ではだれの使い方も変わらない．
+
+### 11-1. GitHub App を作る
+1. GitHub にリポジトリの持ち主（`pyonp4`）でログインし，右上のアイコン →「Settings」→ 左の一番下「Developer settings」→「GitHub Apps」→「New GitHub App」
+2. 次のように入れる（書いていない欄は，そのままにする）
+
+| 欄 | 入れるもの |
+|---|---|
+| GitHub App name | `shigei-lab-editor`（GitHub 全体で重ならない名前にする必要がある．「already taken」と出たら `shigei-lab-editor-pyonp4` などにする．ログインのときの画面に出る名前） |
+| Description | （なくてもよい）`重井研究室のサイトの編集画面` |
+| Homepage URL | `https://pyonp4.github.io/shigei-lab/` |
+| Callback URL | `https://shigei-lab-auth.shigei-pluto.workers.dev/callback`（最後の `/callback` を忘れない） |
+| Expire user authorization tokens | チェックを入れたまま |
+| Request user authorization (OAuth) during installation | チェックを外したまま |
+| Enable Device Flow | チェックを外したまま |
+| Setup URL | 空のまま |
+| Webhook の「Active」 | **チェックを外す**（Webhook は使わない．外すと Webhook URL は要らなくなる） |
+
+3. 「Permissions」の「Repository permissions」で，次の3つだけを変える．ほかは「No access」のまま．「Organization permissions」「Account permissions」も，すべて「No access」のまま
+
+| 権限 | 選ぶもの | 何に使うか |
+|---|---|---|
+| Contents | **Read and write** | ファイルを読む・保存する（コミットを作り，`main` を進める）・最近の更新を見る |
+| Actions | **Read-only** | ダッシュボードの「サイトへの反映」（GitHub Actions の結果）を見る |
+| Metadata | Read-only（自動で付く．変えられない） | リポジトリの基本の情報 |
+
+4. 「Where can this GitHub App be installed?」は **「Only on this account」** を選ぶ
+5. 「Create GitHub App」を押す
+
+PKCE（ログインの途中で合言葉を横取りされないようにする仕組み）は，Worker が自動で使う．GitHub App の画面で設定するものはない．
+
+### 11-2. Client ID・Client secret・秘密鍵を控える
+作った GitHub App の画面（「General」）で，次の3つを控える．
+
+1. 「Client ID」（`Iv23li…` のような英数字）．公開されても困らない値
+2. 「Client secrets」の「Generate a new client secret」を押し，出てきた Client secret をコピーする．**この画面を閉じると二度と見られない**ので，すぐ 11-4 で Cloudflare に入れる
+3. 下のほうの「Private keys」の「Generate a private key」を押す．秘密鍵のファイル（`shigei-lab-editor.2026-12-24.private-key.pem` のような名前）がダウンロードされる
+
+「App ID」（数字）も同じ画面に出るが，入れなくてよい（入れるときは 11-4 の `GITHUB_APP_ID`）．
+
+### 11-3. 研究室のリポジトリだけにインストールする
+1. GitHub App の画面の左のメニュー「Install App」→ `pyonp4` の横の「Install」
+2. **「Only select repositories」** を選び，`pyonp4/shigei-lab` だけを選ぶ（「All repositories」にはしない）
+3. 出てきた権限（Contents の読み書き，Actions と Metadata の読み取り）を確かめて「Install」
+
+### 11-4. Cloudflare に入れる
+Cloudflare の「Workers & Pages」→ `shigei-lab-auth` →「設定（Settings）」→「変数とシークレット（Variables and Secrets）」で，次のようにする．入れ終わったら「デプロイ（Deploy）」を押す（ここでの「デプロイ」は設定を保存するだけで，コードは変わらない．コードの更新は GitHub Actions だけで行う）．
+
+| 名前 | 種類 | 入れるもの |
+|---|---|---|
+| `GITHUB_CLIENT_ID` | テキスト（Text） | 今ある値を，11-2-1 の Client ID に書き換える（鉛筆のボタン「編集」） |
+| `GITHUB_CLIENT_SECRET` | **シークレット（Secret）** | 今ある値を，11-2-2 の Client secret に入れ替える |
+| `GITHUB_APP_PRIVATE_KEY` | **シークレット（Secret）** | 「追加（Add）」で新しく作る．11-2-3 の .pem ファイルをメモ帳で開き，`-----BEGIN RSA PRIVATE KEY-----` の行から `-----END RSA PRIVATE KEY-----` の行まで，すべてをコピーして貼る |
+| `GITHUB_APP_ID` | テキスト | （なくてもよい）App ID の数字 |
+
+- 種類は必ず「シークレット（Secret）」にする（「テキスト」にすると，画面に鍵がそのまま出てしまう）．
+- 貼ったときに改行が消えたり空白に変わったりしても，Worker はそのまま読める．
+- 貼り終えたら，ダウンロードした .pem ファイルは削除してよい（なくしたときは，11-2-3 でいつでも作り直せる）．パソコンに残すなら，だれにも見られない場所に置く．
+
+### 11-5. 動くか確かめる
+1. 編集画面（https://pyonp4.github.io/shigei-lab/admin/ ）に，管理者のログインIDとパスワードでログインする
+2. ダッシュボードの「やること」の下に「GitHub への保存に使っている鍵：GitHub App」と出ることを確かめる．「最近の更新」と「サイトへの反映」が出れば，読み込みは動いている
+   - 「個人用アクセストークン（PAT）」と出るときは，`GITHUB_APP_PRIVATE_KEY` が入っていない（名前の打ち間違いも確かめる）
+3. 何か1つ保存する（次に載せるニュースを追加する，など）．「保存しました」と出て，ダッシュボードの「最近の更新」に出ることを確かめる
+4. ログアウトし，ログインの画面の「GitHubでログイン」を押す．GitHub に「Authorize shigei-lab-editor」（11-1 の名前）と出たら「Authorize」を押す．編集画面のダッシュボードに戻ってくれば成功
+5. うまくいかないときは，下の「困ったとき」の GitHub App の項目を見る．すぐに元に戻したいときは，Cloudflare で `GITHUB_APP_PRIVATE_KEY` を削除すると，PAT での保存に戻る（PAT を消す前なら）
+
+### 11-6. 古い OAuth App と PAT を消す
+11-5 がすべてうまくいってから行う．
+
+1. 古い OAuth App を削除する：GitHub の「Settings」→「Developer settings」→「OAuth Apps」→ 古いもの（`重井研究室 編集画面`）→ 左の「Advanced」→「Delete application」．これで，古い OAuth App で出した合言葉もすべて使えなくなる
+2. Cloudflare の「変数とシークレット」で，`GITHUB_TOKEN` と `GITHUB_TOKEN_EXPIRES` を削除して「デプロイ」
+3. PAT を無効にする：GitHub の「Settings」→「Developer settings」→「Personal access tokens」→「Fine-grained tokens」→ `shigei-lab-admin` →「Delete」（削除すると，その鍵はもう使えない）
+4. もう一度，11-5 の 2〜3 を確かめる
+
+### GitHub でログインできる人と，外すとき
+- 「GitHubでログイン」で入れるのは，ログインのときに研究室のリポジトリに書き込める人（リポジトリの「Settings」→「Collaborators」に入っている人と持ち主）だけ．入った人は「編集者」になり，お問い合わせ・アカウント・操作の記録は使えない．
+- 書き込めるかどうかは，ログインのときだけ確かめる．Collaborators から外しても，その人がログイン中なら，次のログインまで（何もしなければ8時間，長くてもログインから24時間）は使える．すぐに止めたいときは，Cloudflare の「Workers KV」→ `shigei-lab-accounts` で，`gsess:<GitHub のユーザー名（小文字）>:` で始まるものを削除する．
+- GitHub の秘密鍵が漏れたかもしれないときは，GitHub App の画面の「Private keys」で新しい鍵を作って `GITHUB_APP_PRIVATE_KEY` を入れ替え，古い鍵を「Delete」する．
+
+## 12. 編集画面を Worker と同じ場所に置かない理由（#110）
+編集画面を Worker（`workers.dev`）から配信し，ログインを HttpOnly の Cookie にする構成も考えたが，**採らない**ことにした．今のまま，編集画面は GitHub Pages（`https://pyonp4.github.io/shigei-lab/admin/`）に置き，ログインの合言葉は sessionStorage に置いて `Authorization` ヘッダーで送る．
+
+理由：
+- 編集画面の URL が変わり，みんなのブックマークや案内を直す必要がある．
+- 編集画面を少し直すたびに，Worker のデプロイ（GitHub Actions）が要るようになる．今は `main` に入れれば GitHub Pages に出る．
+- 守りたいことは，今の形でも満たせる．GitHub の鍵や合言葉はブラウザに置かず Worker の中だけにある（ブラウザが持つのは，Worker の合言葉だけ．期限は何もしないまま8時間・最長24時間で，ログアウトすると Worker 側でも消える）．ページに入り込んだスクリプトに合言葉を読まれる心配は，Content Security Policy（CSP．別の作業で入れる）で小さくする．
+- Cookie を使わないので，CSRF（ほかのサイトから勝手にお願いを送られること）の対策も要らない．Worker は，許可した編集画面（`ALLOWED_RETURN`）以外からのお願いを断る．
 
 ## 手元で試す（お問い合わせフォーム）
 自分のパソコンの中で Worker を動かし，フォームから送ってみる．Cloudflare へのログインは要らない．保管庫も手元の仮のもの（`auth-worker/.wrangler/`）になり，本番のお問い合わせには入らない．確認欄には Cloudflare 公式のテスト用の鍵を使う．
@@ -305,12 +400,19 @@ node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 ## 編集できる人を増やす
 編集画面の「アカウント」（管理者だけに出る）で「アカウントを追加」を押す．ログインID・表示名・役割（編集者／管理者）を入れると仮のパスワードが出るので，本人に伝える．お問い合わせを読んで返信する人だけ「お問い合わせ担当にする」にチェックを入れる（あとから「編集」でも付け外しできる．付け外しは「操作の記録」に残る）．
 
-（切り替えの間だけ）GitHub でログインする人は，これまでどおり GitHub のリポジトリの「Settings」→「Collaborators」で招待する．
+GitHub のアカウントで入ってもらうときは，GitHub のリポジトリの「Settings」→「Collaborators」で招待する（「GitHubでログイン」で編集者として入れる）．外すときも同じ画面で外す．外した人も，ログイン中なら最長24時間は使える（11 の「GitHub でログインできる人と，外すとき」）．
 
 ## 困ったとき
 - 「戻り先の編集画面が許可されていません」：`ALLOWED_RETURN` の値と，編集画面の URL が合っているか確かめる
 - 「ログインをやり直してください」：10分以上たったか，ブラウザが Cookie を止めている．もう一度ログインする
-- 「GitHub から合言葉を受け取れませんでした」：`GITHUB_CLIENT_ID` と `GITHUB_CLIENT_SECRET` が合っているか，OAuth App の callback URL が Worker の URL ＋ `/callback` になっているか確かめる
+- 「GitHub から合言葉を受け取れませんでした」：`GITHUB_CLIENT_ID` と `GITHUB_CLIENT_SECRET` が同じ GitHub App のものか，GitHub App の Callback URL が `https://shigei-lab-auth.shigei-pluto.workers.dev/callback` になっているか確かめる
+- GitHub で「The redirect_uri is not associated with this application」と出る：GitHub App の Callback URL を上と同じにする
+- 「…書き込む権限がないか，GitHub App がこのリポジトリにインストールされていません」：その人がリポジトリの Collaborators に入っているか，GitHub App が `pyonp4/shigei-lab` にインストールされているか（11-3）確かめる
+- 編集画面に「GitHub でのログインをやり直してください」と出る：GitHub から戻ってから60秒以上たったか，同じ画面をもう一度開いた．もう一度「GitHubでログイン」を押す
+- 保存や読み込みで「GitHub App が研究室のリポジトリ（…）にインストールされていません」：11-3 をやり直す
+- 「GitHub App の秘密鍵（GITHUB_APP_PRIVATE_KEY）が読めません」：.pem ファイルの中身を，BEGIN の行から END の行まで欠けずに貼ったか確かめる．だめなら 11-2-3 で鍵を作り直して入れ替える
+- 「GitHub App として GitHub に入れませんでした」：`GITHUB_CLIENT_ID`（または `GITHUB_APP_ID`）と `GITHUB_APP_PRIVATE_KEY` が同じ GitHub App のものか確かめる．GitHub App の画面で秘密鍵を削除していないかも確かめる
+- 「GitHub App の合言葉をもらえませんでした」：GitHub App の Permissions が 11-1-3 のとおりか確かめる．Permissions を変えたときは，GitHub の「Settings」→「Applications」→「Installed GitHub Apps」で，変更の承認（Review request）が出ていないか確かめる
 - アクセス解析に「Cloudflare からアクセス数を読めませんでした（…）」と出る：（…）の中に Cloudflare からの理由が出る．`CF_ACCOUNT_ID` と，API トークンの権限が「Account Analytics：Read」になっているか確かめる
 - アクセス解析の数字が 0 のまま：サイトのページに 5-6 のタグが入っているか，`CF_SITE_TAG` の値が合っているか確かめる（迷ったら `CF_SITE_TAG` を消す）
 - 編集画面のメニューに「お問い合わせ」が出ない・「読む権限がありません」と出る：管理者と「お問い合わせ担当」の人だけが読める（6）．管理者に「アカウント」→「編集」で「お問い合わせ担当にする」を付けてもらう．GitHub でログインしているときは，ログインIDとパスワードでログインし直す
@@ -320,7 +422,8 @@ node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 - フォームに「確認を読み込めませんでした」と出る：見ている人のブラウザや通信が `challenges.cloudflare.com` を止めている．メールでの問い合わせを案内しているので，そのままでよい
 - Turnstile の Secret key が漏れたとき：ウィジェットの設定画面で Secret key を作り直し，`TURNSTILE_SECRET_KEY` を入れ替える
 - ログインで「ID とパスワードのログインの準備（ACCOUNTS）がまだです」：バインディングの変数名が `ACCOUNTS`（大文字）になっているか，貼り替えた後に「デプロイ」したか確かめる
-- 保存で「GitHub に保存する鍵（GITHUB_TOKEN）がまだ入っていません」「研究室用の GitHub の鍵が切れているか間違っています」：7-1 の手順で鍵を作り直し，`GITHUB_TOKEN` と `GITHUB_TOKEN_EXPIRES` を入れ直す
+- 保存で「GitHub に保存する鍵（GITHUB_APP_PRIVATE_KEY か GITHUB_TOKEN）がまだ入っていません」：11 の手順で GitHub App を入れる
+- 保存で「研究室用の GitHub の鍵が切れているか間違っています」（PAT を使っている間）：11 の手順で GitHub App に切り替えるか，7-1 の手順で鍵を作り直し，`GITHUB_TOKEN` と `GITHUB_TOKEN_EXPIRES` を入れ直す
 - 保存で「Resource not accessible by personal access token」：鍵の Permissions で Contents が「Read and write」になっているか確かめる
 - フォームで送ると「続けて送られました」と出る：同じ送信元から1分に2件目を送った．1分待てば送れる（9）
 - フォームに「今日のお問い合わせの受け付けは終わりました」と出る：1日の上限（9）に達した．日本時間の9時に再開する．よく起きるなら，編集画面の「お問い合わせ」に届いたものがいたずらでないか確かめ，`CONTACT_DAILY_LIMIT` を見直す
@@ -330,12 +433,17 @@ node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 - ログインで「Error 1102」（Worker の計算時間が長すぎる）が出る：`PBKDF2_ITER`（種類：Text）に `50000` を入れてデプロイし，もう一度試す（パスワードは次のログインで自動的に作り直される）
 - 管理者が全員パスワードを忘れた：`SETUP_CODE` を入れ直しても，管理者が残っていると最初の設定は使えない．Cloudflare の「Workers KV」→ `shigei-lab-accounts` で，管理者の `user:<ログインID>` を削除してから，7-5 をやり直す
 - 研究室用の鍵が漏れたかもしれないとき：GitHub の「Fine-grained tokens」でその鍵を削除（Revoke）し，新しい鍵を作って `GITHUB_TOKEN` を入れ替える
-- Client secret をなくした・漏れたとき：OAuth App の画面で新しい secret を作り，`GITHUB_CLIENT_SECRET` を入れ替えて，古い secret を削除する
+- Client secret をなくした・漏れたとき：GitHub App の画面で新しい secret を作り，`GITHUB_CLIENT_SECRET` を入れ替えて，古い secret を削除する
+- GitHub App の秘密鍵が漏れたかもしれないとき：GitHub App の画面の「Private keys」で新しい鍵を作り，`GITHUB_APP_PRIVATE_KEY` を入れ替えて，古い鍵を「Delete」する
 
 ## 安全のための決まり
-- ログインで受け取る合言葉（アクセストークン）は，編集画面のタブを閉じると消える（ブラウザの sessionStorage にだけ置く）
-- 合言葉は URL の `#` の後ろで渡すので，サーバーの記録に残らない
-- 戻り先は `ALLOWED_RETURN` の場所だけに限る．ログインの途中で別の画面から始まったものは受け付けない
+- GitHub の鍵（GitHub App の秘密鍵，Client secret，PAT）は Worker の Secret にだけ置く．GitHub への読み書きは，すべて Worker の `/gh` が代わりに行い，編集画面は api.github.com に直接送らない
+- GitHub App の合言葉（installation access token）は，このリポジトリだけ・決めた権限（Contents の読み書き，Actions と Metadata の読み取り）だけのものを Worker がその都度もらい，1時間で切れる．Worker のメモリにだけ置き，KV には置かない
+- 「GitHubでログイン」は，state（偽のログインの戻りを見分ける乱数）と PKCE（S256）を使う．state・PKCE の値・戻り先は，Worker の `/callback` にだけ送られる Cookie（HttpOnly・Secure・SameSite=Lax，10分）に置く．戻り先は `ALLOWED_RETURN` の場所だけに限る
+- GitHub から受け取った合言葉は，その人と書き込む権限を確かめたらすぐに GitHub 側でも無効にして捨てる．保存しない・編集画面に渡さない・URL に載せない．編集画面には，1回だけ・60秒だけ使える引換券（`#ghcode=…`）を URL の `#` の後ろ（サーバーの記録に残らない）で渡し，編集画面はすぐに URL から消して `/auth/github` で Worker の合言葉（`sg_…`）に替える
+- Worker の API が受け付けるのは，Worker の合言葉（`sl_…`・`sg_…`）だけ．GitHub の合言葉そのものは受け付けない
+- 編集画面が覚えるのは Worker の合言葉だけで，タブを閉じると消える（sessionStorage）．前の仕組みで残った GitHub の合言葉は，開いたときに消す
+- GitHub でログインした人の合言葉（`sg_…`）も，ID とパスワードの人と同じく，何もしないまま8時間・ログインから最長24時間で切れ，ログアウトで Worker 側でも消える．KV には合言葉のハッシュだけを置く．GitHub でログインした人は編集者で，お問い合わせ・アカウント・操作の記録・パスワードの変更は使えない．保存の作者は，GitHub のユーザー名と GitHub の noreply のメールアドレスになる
 - お問い合わせ（`/messages`）は，ID とパスワードでログインした管理者と「お問い合わせ担当」の人だけが読める（一覧・中身・既読・削除のすべて．Worker が毎回確かめる）．GitHub でログインした人や，担当でない編集者は 403 で断る
 - お問い合わせは自動では消さない．編集画面で削除したときだけ消える（6）
 - 編集画面に返すのは画面に出すものだけ（一覧は名前・件名・日時・既読，中身はそれにメールアドレス・本文）．エラーの返事に入力した内容は入れない．Workers Logs には名前・メールアドレス・本文・トークン・IP アドレスを残さない（10）
@@ -347,4 +455,4 @@ node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 - ログイン中の合言葉（`sl_…`）は，何もしないまま8時間，ログインから最長24時間で切れる．KV には合言葉のハッシュだけを置く．パスワードを変えると，その人のほかのログインもすべて切れる
 - `/gh` は，編集画面が使う GitHub の操作（ファイルを読む，main に保存する，最近の更新と反映の状況を見る）だけを通す．`main` 以外のブランチ，強制的な上書き（force），`.github/` と `auth-worker/` の書き換えは断る．書いた人（author）は，送られてきた名前ではなく，ログインしている人の表示名にする
 - だれが，いつ，何をしたか（ログイン・失敗・保存・アカウントの変更）は KV に1年間残り，管理者が編集画面の「操作の記録」で見られる
-- アクセス数（`/stats`）は，リポジトリに保存できる人の合言葉を持っているときだけ返す．Cloudflare の API トークンは Worker の中にだけ置き，編集画面には渡さない
+- アクセス数（`/stats`）は，編集画面にログインしている人（Worker の合言葉を持っている人）にだけ返す．Cloudflare の API トークンは Worker の中にだけ置き，編集画面には渡さない

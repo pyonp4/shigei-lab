@@ -31,6 +31,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: 安全の確かめ（CSP・本文の無害化）を動かす
+        run: npm run test:security
       - name: Chromium を入れる
         run: npx playwright install --with-deps chromium
       - name: E2E テストを動かす

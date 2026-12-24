@@ -55,7 +55,7 @@
 
   // Lucian UX/UI Prompt #216 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#216
   // トップのヒーロー：ラベル → 見出しの語 → 説明 → ボタンが、少しずつ間をあけて浮かび上がる
-  // 遅らせる時間は HTML の style="--d:ミリ秒" で指定する
+  // 遅らせる時間は HTML の data-d="ミリ秒" で指定する（値ごとの --d は css/lucian.css で決める）
   function setupHeroEntrance() {
     const root = document.querySelector(".u216");
     if (!root) return;

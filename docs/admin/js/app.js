@@ -1,7 +1,7 @@
-// 編集画面の入口：ログイン（ID とパスワード．切り替えの間は GitHub も）→ ダッシュボード（サイトの状況とやること）→ 各ページの編集・アクセス解析
+// 編集画面の入口：ログイン（ID とパスワード，または GitHub）→ ダッシュボード（サイトの状況とやること）→ 各ページの編集・アクセス解析
 import { CONFIG } from "./config.js";
-import { DEMO, takeTokenFromUrl, getToken, logout, loginUrl, whoAmI, isPasswordLogin, setReloginHandler } from "./github.js";
-import { passwordLogin, me, serverLogout, setupNeeded, setup } from "./auth.js";
+import { DEMO, cleanOldTokens, takeGithubCode, getToken, logout, loginUrl, setReloginHandler } from "./github.js";
+import { passwordLogin, githubExchange, me, serverLogout, setupNeeded, setup } from "./auth.js";
 import { openDialog } from "./dialog.js";
 import { h, toast } from "./ui.js";
 import { icon } from "./icons.js";
@@ -49,8 +49,18 @@ let user = null;
 let routing = false;
 
 async function start() {
-  takeTokenFromUrl();
+  cleanOldTokens();
+  const githubCode = takeGithubCode();
   setReloginHandler(relogin);
+  // GitHub でログインして戻ってきたときは，引換券を Worker のログインの合言葉に替える
+  if (githubCode && !DEMO) {
+    try {
+      await githubExchange(githubCode);
+    } catch (e) {
+      logout();
+      return showLogin(`${e.message}．`.replace(/．．$/, "．"));
+    }
+  }
   if (!DEMO && !getToken()) return location.hash === "#setup" ? showSetup() : showLogin();
   try {
     user = await loadUser();
@@ -64,13 +74,21 @@ async function start() {
   enter();
 }
 
-// ログインしている人．ID とパスワードのときは Worker に，GitHub のときは GitHub に聞く
+// ログインしている人を Worker に聞く（ID とパスワードでも GitHub でも同じ）
 async function loadUser() {
-  if (DEMO || isPasswordLogin()) {
-    const d = await me();
-    return { login: d.user.id, name: d.user.name, avatar: "", canPush: true, role: d.user.role, inbox: !!d.user.inbox, mustChange: d.user.mustChange, via: "password", githubTokenExpires: d.githubTokenExpires };
-  }
-  return { ...(await whoAmI()), role: "", via: "github" };
+  const d = await me();
+  return {
+    login: d.user.id,
+    name: d.user.name,
+    avatar: "",
+    canPush: true,
+    role: d.user.role,
+    inbox: !!d.user.inbox,
+    mustChange: !!d.user.mustChange,
+    via: d.via === "github" ? "github" : "password",
+    githubKey: d.githubKey || "",
+    githubTokenExpires: d.githubTokenExpires || null,
+  };
 }
 
 // ログインできたら，最初のパスワード変更か，ダッシュボードへ
@@ -159,7 +177,7 @@ function showLogin(message, { ok = false } = {}) {
       h("p", {}, "研究室のサイトのニュースやメンバーなどを編集し，アクセス数を確かめる画面です．"),
       form,
       h("p", { class: "hint" }, "ログインIDやパスワードを忘れたときは，編集画面の管理者に仮のパスワードを出し直してもらってください．"),
-      h("p", { class: "login__alt" }, ["GitHub のアカウントを持っている人は，しばらくの間これまでどおり ", h("a", { href: loginUrl() }, "GitHubでログイン"), " もできます．"]),
+      h("p", { class: "login__alt" }, ["研究室のリポジトリに書き込める GitHub のアカウントを持っている人は，", h("a", { href: loginUrl() }, "GitHubでログイン"), "もできます．"]),
     ])
   );
   form.elements.id.focus();
@@ -366,7 +384,7 @@ async function route() {
     const mod = await import(`./sections/${page.module}.js`);
     await mod.render(main, { user, toast, params: location.hash.split("/").slice(2).map(decodeURIComponent) });
   } catch (e) {
-    if (e.status === 401 && user?.via === "password") {
+    if (e.status === 401 && user) {
       logout();
       return showLogin("ログインの期限が切れました．もう一度ログインしてください．");
     }

@@ -2,7 +2,7 @@
 // - テスト用のサーバー（127.0.0.1 の同じポート）以外への通信は，すべて止める（本物の GitHub・Worker・Turnstile・Google などに届かない）
 //   止めた通信は blockedRequests に記録する
 // - 各テストで外のサービスの返事を作りたいときは，page.route() で先に横取りする（page.route は下の context.route より優先される）
-// - 読み込み中の JavaScript のエラーと，サイト内のファイル（CSS・JS・画像・データ）の読み込み失敗を pageIssues に集め，
+// - 読み込み中の JavaScript のエラー，Content Security Policy の違反と，サイト内のファイル（CSS・JS・画像・データ）の読み込み失敗を pageIssues に集め，
 //   テストの終わりに1件もないことを確かめる（わざと失敗させるテストでは pageIssues.allow(/…/) で除く）
 import { test as base, expect } from "@playwright/test";
 
@@ -38,6 +38,10 @@ export const test = base.extend({
         }
       };
       page.on("pageerror", (error) => issues.push(`JavaScript のエラー：${error.message}`));
+      // Content Security Policy（各ページの <meta http-equiv="Content-Security-Policy">）で止められた読み込み・スクリプト
+      page.on("console", (msg) => {
+        if (/Content Security Policy/i.test(msg.text())) issues.push(`CSP の違反：${msg.text()}`);
+      });
       page.on("response", (res) => {
         if (sameOrigin(res.url()) && res.status() >= 400 && !res.url().endsWith("/favicon.ico")) {
           issues.push(`読み込み失敗（${res.status()}）：${res.url()}`);

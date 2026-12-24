@@ -85,7 +85,45 @@ npm run test:e2e
 
 ### テストを足す
 
-- 機能ごとに `tests/e2e/〇〇.spec.js` を作ります．最初の行で `import { test, expect } from "./fixtures.js";` とすると，外への通信を止める準備と，読み込みエラーの確認が自動で付きます．
+- 機能ごとに `tests/e2e/〇〇.spec.js` を作ります．最初の行で `import { test, expect } from "./fixtures.js";` とすると，外への通信を止める準備と，読み込みエラー・CSP の違反の確認が自動で付きます．
 - ボタンや入力欄は，画面に出ている名前（`getByRole`・`getByLabel` など）で探します．決まった時間待つ代わりに `await expect(…).toBeVisible()` などで待ちます．
 - ニュースの件数や最新の題名のように，ふだんの更新で変わるものは決め打ちにせず，`content/` や `docs/data/news.json` から期待する値を作ります．
 - いつテストを足すかの決まりは [AGENTS.md](AGENTS.md) にあります．
+
+## セキュリティ（CSP と部品の更新）
+
+### ページで読み込んでよい場所（Content Security Policy）
+
+`docs/` のすべてのページの `<head>` の最初に `<meta http-equiv="Content-Security-Policy">` を置き，読み込んでよい場所を決めています．悪いスクリプトが入り込んでも動かないようにするためです（#100）．
+
+- ページの中に `<script>…</script>` や `onclick="…"` を書くと動きません．スクリプトは `docs/js/` のファイルに書き，`<script src="…">` で読み込みます．表示する前に決めること（文字サイズなど）は `docs/js/head.js` にあります．
+- 公開ページでは `style="…"` と `<style>` も使えません．見た目は `docs/css/` のファイルに書きます（JavaScript から `el.style` で変えるのは使えます）．
+- 新しい外部のサービス（地図・動画・フォントなど）を使うときは，そのページの CSP に場所を足します．研究ページはひな形 `scripts/research-page.html` から作るので，ひな形の CSP を直します．
+- ページごとの主な違い
+  - ふつうのページ：自分のサイト，Google Fonts，Cloudflare Web Analytics だけ
+  - `contact.html`：Turnstile（`https://challenges.cloudflare.com`），Google マップの埋め込み，送り先の Worker．手元で試すときの送り先（`http://localhost:8787`・`http://127.0.0.1:8787`）も許可している
+  - `ura.html`：地図の部品（unpkg.com の MapLibre），地理院タイル，AWS の標高タイル
+  - 編集画面（`docs/admin/`）：Worker，GitHub（`api.github.com`・`raw.githubusercontent.com`）．画面を作る都合で `style-src` に `'unsafe-inline'` を入れている
+- `npm run test:security`（`node --test scripts/security.test.mjs`）で，すべてのページに CSP があること，ページの中にスクリプトがないこと，本文の危ないタグ・URL が消えることを確かめます．E2E テストでも，CSP の違反がブラウザに出たら失敗にします．
+
+### GitHub の設定（管理者が1回だけ行う）
+
+リポジトリの Settings → Advanced Security（古い画面では Code security and analysis）で，次を有効にします．どれも公開リポジトリなら無料です．
+
+1. **Dependency graph**（依存関係のグラフ）
+2. **Dependabot alerts**（使っている部品に危ない不具合が見つかったら知らせる）
+3. **Dependabot security updates**（危ない不具合を直した版への更新 PR を自動で作る）
+4. （任意）**Secret scanning** と **Push protection**（パスワードや鍵をコミットしそうになったら止める）
+
+ふだんの版の更新は `.github/dependabot.yml` の設定で，毎週月曜に npm の部品と GitHub Actions の更新 PR が来ます．PR の E2E テストが成功していることを確かめてからマージします．
+
+### 編集画面に置いた部品（docs/admin/vendor/）を確かめる
+
+`docs/admin/vendor/` の部品（DOMPurify，marked，SortableJS，Cropper.js，yaml）は Dependabot では見られないので，**3か月に1回** と，Dependabot alerts で同じ名前の部品の知らせが来たときに確かめます．
+
+1. [docs/admin/vendor/README.md](docs/admin/vendor/README.md) の表で今の版を見る．
+2. `npm view dompurify version` のように最新の版を調べ，各部品の GitHub の Security（例：https://github.com/cure53/DOMPurify/security）で知らせが出ていないか見る．
+3. 新しい版があれば，表の入手元から取ってきて入れ替え，表の版を直す．marked は `package.json` の版もそろえる（サイトを作るときと編集画面で同じ変換にするため）．
+4. `npm run build` と E2E テスト（`npm run test:e2e`）が成功することを確かめる．
+
+`npm audit` で `cheerio` の部品（`domutils`）の知らせが出ることがあります．ビルドのときに研究室の人が書いた本文を読むだけで，サイトを見る人には届かないため，`cheerio` の新しい版が出たら更新します（2026年12月の時点では，直った版の `cheerio` は出ていません）．

@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <!-- 読み込んでよい場所を決める（Content Security Policy．ページ内のスクリプトは使わない．決め方は README の「セキュリティ」） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://shigei-lab-auth.shigei-pluto.workers.dev http://localhost:8787 http://127.0.0.1:8787; frame-src https://challenges.cloudflare.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-en="Contact | Shigei Lab">お問い合わせ | 重井研究室</title>
   <meta name="description" content="重井研究室へのお問い合わせ先とアクセスです．">
@@ -10,11 +12,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/lucian.css">
-  <script>document.documentElement.classList.add("lx-js"); // Lucian の登場アニメーション用（JavaScript が動くときだけ最初に隠す）</script>
-  <script>
-    // 保存した文字サイズを、表示する前に反映する（ちらつき防止）。まだ選んでいない人は「小」で表示する
-    var fs = "small"; try { fs = localStorage.getItem("fontSize") || "small"; } catch (e) {} if (fs === "small" || fs === "large") document.documentElement.dataset.fontSize = fs;
-  </script>
+  <script src="js/head.js"></script>
   <script src="js/lucian.js" defer></script>
   <script src="js/main.js" defer></script>
 </head>

@@ -2,9 +2,9 @@
 
 | ファイル | 部品 | 版 | ライセンス | 入手元 |
 |---|---|---|---|---|
-| `Sortable.min.js` | SortableJS（ドラッグで並び替え） | 1.15.2 | MIT | https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js |
-| `cropper.min.js`，`cropper.min.css` | Cropper.js（写真の切り抜き） | 1.6.2 | MIT | https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/ |
-| `marked.min.js` | marked（ニュースの本文 Markdown → HTML） | 18.4.2 | MIT | https://cdn.jsdelivr.net/npm/marked@18.4.2/lib/marked.umd.js |
+| `Sortable.min.js` | SortableJS（ドラッグで並び替え） | 1.15.7 | MIT | https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.7/Sortable.min.js |
+| `cropper.min.js`，`cropper.min.css` | Cropper.js（写真の切り抜き） | 1.7.0 | MIT | https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.7.0/ |
+| `marked.min.js` | marked（ニュースの本文 Markdown → HTML） | 18.4.4 | MIT | https://cdn.jsdelivr.net/npm/marked@18.4.4/lib/marked.umd.js |
 | `purify.min.js` | DOMPurify（本文の危ないタグを消す） | 3.5.2 | Apache-2.0 / MPL-2.0 | https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js |
 | `yaml.js` | yaml（content/ のデータの読み書き） | 2.9.1 | ISC | https://cdn.jsdelivr.net/npm/yaml@2.9.1/+esm |
 

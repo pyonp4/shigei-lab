@@ -1,9 +1,8 @@
 // GitHub とのやりとり（ログインの合言葉の管理，ファイルの読み込み，保存＝コミット）
-// ID とパスワードでログインしたとき（合言葉が sl_ で始まる）は，GitHub へ直接ではなく，
-// ログインの仲立ちの Worker（/gh）に頼み，研究室用の鍵で代わりに読み書きしてもらう
+// GitHub へは直接送らず，すべてログインの仲立ちの Worker（/gh）に頼み，研究室の GitHub の鍵で代わりに読み書きしてもらう．
+// この画面が持つのは Worker のログインの合言葉（ID とパスワードは sl_…，GitHub でログインしたときは sg_…）だけで，
+// GitHub の合言葉（トークン）は持たない
 import { CONFIG } from "./config.js";
-
-const API = "https://api.github.com";
 
 // お試しモード：手元のパソコン（localhost）で ?demo を付けて開くと，ログインせずに画面を確かめられる
 // リポジトリの一番上で `python -m http.server 8765` を動かし，http://localhost:8765/docs/admin/?demo を開く
@@ -12,29 +11,46 @@ export const DEMO = ["localhost", "127.0.0.1"].includes(location.hostname) && ne
 const demoRoot = () => location.pathname.replace(/\/docs\/admin\/.*$/, "/");
 const TOKEN_KEY = "shigeiLabAdminToken";
 const repoPath = `/repos/${CONFIG.owner}/${CONFIG.repo}`;
+// Worker のログインの合言葉の形（これ以外のもの，たとえば GitHub の合言葉は覚えない・送らない）
+const SESSION_TOKEN = /^s[lg]_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/;
 
-// ===== 合言葉（アクセストークン） =====
-// ログイン後に URL の #token=… で受け取り，このタブを閉じるまで覚えておく
-export function takeTokenFromUrl() {
-  const m = location.hash.match(/^#token=([^&]+)/);
-  if (!m) return;
+// ===== 合言葉（Worker のログインのセッション） =====
+// 前の仕組みの残り（GitHub の合言葉）を消す．前は GitHub でログインすると，GitHub の合言葉を URL の #token=… で受け取り，
+// sessionStorage に置いていた．今はどちらも使わないので，見つけたら読まずに消す
+export function cleanOldTokens() {
   try {
-    sessionStorage.setItem(TOKEN_KEY, decodeURIComponent(m[1]));
+    const saved = sessionStorage.getItem(TOKEN_KEY);
+    if (saved && !SESSION_TOKEN.test(saved)) sessionStorage.removeItem(TOKEN_KEY);
   } catch {
-    /* 覚えられなくても，このページを開いている間は使える */
-    memoryToken = decodeURIComponent(m[1]);
+    /* 何もしない */
   }
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* 何もしない */
+  }
+  if (/^#token=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+}
+// GitHub でログインした後，URL の #ghcode=… で引換券を受け取る（1回だけ・60秒だけ使える）．すぐに URL から消す
+export function takeGithubCode() {
+  const m = location.hash.match(/^#ghcode=([A-Za-z0-9_-]{1,100})$/);
+  if (!m) return "";
   history.replaceState(null, "", location.pathname + location.search);
+  return m[1];
 }
 let memoryToken = "";
 export function getToken() {
+  let token = memoryToken;
   try {
-    return sessionStorage.getItem(TOKEN_KEY) || memoryToken;
+    token = sessionStorage.getItem(TOKEN_KEY) || memoryToken;
   } catch {
-    return memoryToken;
+    /* 覚えられなくても，このページを開いている間は使える */
   }
+  return SESSION_TOKEN.test(token) ? token : "";
 }
+// Worker から受け取った合言葉を，このタブを閉じるまで覚えておく
 export function setToken(token) {
+  if (!SESSION_TOKEN.test(String(token))) throw new Error("ログインの合言葉の形が違います");
   memoryToken = token;
   try {
     sessionStorage.setItem(TOKEN_KEY, token);
@@ -42,8 +58,6 @@ export function setToken(token) {
     /* 覚えられなくても，このページを開いている間は使える */
   }
 }
-// ID とパスワードでログインしているか（GitHub でログインしたときは false）
-export const isPasswordLogin = () => getToken().startsWith("sl_");
 export function logout() {
   memoryToken = "";
   try {
@@ -52,6 +66,7 @@ export function logout() {
     /* 何もしない */
   }
 }
+// 「GitHubでログイン」の行き先（Worker が GitHub のログイン画面へ送り，終わったらこの画面に戻す）
 export function loginUrl() {
   const back = location.origin + location.pathname;
   return `${CONFIG.authUrl}/login?return=${encodeURIComponent(back)}`;
@@ -66,36 +81,34 @@ export class GitHubError extends Error {
   }
 }
 
-// ID とパスワードのログインが途中で切れたときに，もう一度ログインしてもらう仕組み（app.js が入れる）
+// ログインが途中で切れたときに，もう一度ログインしてもらう仕組み（app.js が入れる）
 let relogin = null;
 export const setReloginHandler = (fn) => (relogin = fn);
 
+// GitHub の API（/repos/…）を，Worker の /gh を通して呼ぶ
 export async function api(path, { method = "GET", body, retried = false } = {}) {
-  const base = isPasswordLogin() ? `${CONFIG.authUrl}/gh` : API;
-  const res = await fetch(path.startsWith("http") ? path : base + path, {
-    method,
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${getToken()}`,
-      "x-github-api-version": "2022-11-28",
-      ...(body ? { "content-type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store",
-  });
+  let res;
+  try {
+    res = await fetch(`${CONFIG.authUrl}/gh${path}`, {
+      method,
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${getToken()}`,
+        "x-github-api-version": "2022-11-28",
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    throw new GitHubError(0, "ログインの仲立ちの Worker から返事がありません．インターネットにつながっているか確かめてください", "network");
+  }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   // ログインが切れていたら，もう一度ログインしてもらい，同じお願いをやり直す（入力した内容は消えない）
-  if (res.status === 401 && isPasswordLogin() && relogin && !retried && (await relogin())) return api(path, { method, body, retried: true });
+  if (res.status === 401 && relogin && !retried && (await relogin())) return api(path, { method, body, retried: true });
   if (!res.ok) throw new GitHubError(res.status, data.message || `GitHub のエラー（${res.status}）`, data.error);
   return data;
-}
-
-// ログインしている人と，このリポジトリに保存できるか
-export async function whoAmI() {
-  if (DEMO) return { login: "demo", name: "お試し", avatar: "", canPush: true };
-  const [user, repo] = await Promise.all([api("/user"), api(repoPath)]);
-  return { login: user.login, name: user.name || user.login, avatar: user.avatar_url, canPush: !!repo.permissions?.push };
 }
 
 // ===== 文字と base64 =====
