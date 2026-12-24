@@ -33,7 +33,3 @@ class_name = "ContactQuota"
 tag = "v1"
 new_sqlite_classes = ["ContactQuota"]
 
-# 保管期間を過ぎたお問い合わせを消す（本番と同じ）．手元では npx wrangler dev --test-scheduled で
-# http://localhost:8787/__scheduled を開くと試せる
-[triggers]
-crons = ["0 18 * * *"]

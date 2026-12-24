@@ -230,9 +230,9 @@ test("contact.html：フォームは post で，入力欄は最初は使えず�
   assert.match(form, /method="post"/);
   assert.match(html, /<fieldset class="contact-form__fields" disabled>/);
   assert.match(html, /<noscript>[\s\S]*shigei@ibe\.kagoshima-u\.ac\.jp[\s\S]*<\/noscript>/);
-  // 個人情報の取り扱い（利用目的・保管期間・問い合わせ先）を日英で出す
+  // 個人情報の取り扱い（利用目的・保管・問い合わせ先）を日英で出す
   const privacy = html.match(/<div class="form-privacy">[\s\S]*?<\/div>/)[0];
-  for (const ja of ["利用目的", "180日", "問い合わせ先"]) assert.ok(privacy.includes(ja), ja);
-  for (const en of ["Purpose", "180 days", "Contact:"]) assert.ok(privacy.includes(en), en);
+  for (const ja of ["利用目的", "保管", "問い合わせ先"]) assert.ok(privacy.includes(ja), ja);
+  for (const en of ["Purpose", "Storage", "Contact:"]) assert.ok(privacy.includes(en), en);
   assert.doesNotMatch(privacy.replace(/data-en="[^"]*"/g, ""), /[、。]/, "句読点は「，」「．」");
 });

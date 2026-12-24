@@ -499,43 +499,30 @@ test("記録：お問い合わせ以外（ログインなど）や OPTIONS で�
   assert.equal(logs.length, 0);
 });
 
-// ===== お問い合わせの保管期間 =====
+// ===== お問い合わせの保管（自動では消さない．削除したときだけ消える） =====
 const DAY_MS = 24 * 60 * 60 * 1000;
 const keyAt = (ms, n = 0) => `msg:${String(9999999999999 - ms).padStart(13, "0")}:${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
-// 古いお問い合わせ（期限なしで入っていたもの）を KV に直に入れる
-function oldMessage(kv, ms, n = 0, { withExpiration = false, metadata = true } = {}) {
+// 古いお問い合わせを KV に直に入れる
+function oldMessage(kv, ms, n = 0, { metadata = true } = {}) {
   const key = keyAt(ms, n);
   const record = { name: "古い 太郎", email: "old@example.com", subject: "前の相談", message: "本文", at: new Date(ms).toISOString(), lang: "ja", page: "/x", read: false };
   kv.store.set(key, {
     value: JSON.stringify(record),
     metadata: metadata ? { at: record.at, name: record.name, subject: record.subject, read: false } : undefined,
-    expiration: withExpiration ? Math.floor((ms + 180 * DAY_MS) / 1000) : undefined,
   });
   return key;
 }
 
-test("保管期間：受け付けたものには，受け付けた時刻から180日の期限を付ける", async () => {
-  const before = Date.now();
+test("保管：受け付けたものに期限を付けない（自動では消えない）", async () => {
   await send(goodBody());
   const key = messagePuts()[0];
-  const { expiration } = env.MESSAGES.putOptions.get(key);
-  const at = Date.parse(JSON.parse(await env.MESSAGES.get(key)).at);
-  assert.ok(at >= before);
-  assert.equal(expiration, Math.floor((at + 180 * DAY_MS) / 1000));
+  const options = env.MESSAGES.putOptions.get(key);
+  assert.equal(options.expiration, undefined);
+  assert.equal(options.expirationTtl, undefined);
 });
 
-test("保管期間：CONTACT_RETENTION_DAYS で変えられる．おかしな値なら180日", async () => {
-  const days = async (v, token) => {
-    env.CONTACT_RETENTION_DAYS = v;
-    env.CONTACT_SEND.counts.clear();
-    await send(goodBody({ token }));
-    const key = messagePuts().at(-1);
-    const at = Date.parse(JSON.parse(await env.MESSAGES.get(key)).at);
-    return (env.MESSAGES.putOptions.get(key).expiration * 1000 - at) / DAY_MS;
-  };
-  assert.ok(Math.abs((await days("30", "a")) - 30) < 0.001);
-  assert.ok(Math.abs((await days("730", "b")) - 730) < 0.001);
-  for (const [i, v] of ["29", "731", "abc", "", "90.5"].entries()) assert.ok(Math.abs((await days(v, `c${i}`)) - 180) < 0.001, `${v} は180日`);
+test("保管：自動で消す仕組み（scheduled）を持たない", () => {
+  assert.equal(worker.scheduled, undefined);
 });
 
 // ===== ログインした人を作る（KV に直に入れる） =====
@@ -561,24 +548,17 @@ async function call(path, { token, method = "GET", body } = {}) {
   return { status: res.status, data: await res.json().catch(() => null) };
 }
 
-test("保管期間：既読・未読を切り替えても，期限は延ばさない（受け付けた時刻から数えたまま）", async () => {
+test("保管：既読・未読を切り替えても，期限を付けない", async () => {
   await send(goodBody());
   const key = messagePuts()[0];
-  const first = env.MESSAGES.putOptions.get(key).expiration;
   const token = await loginAs("boss", "admin");
   const path = `/messages/${encodeURIComponent(key)}`;
   assert.equal((await call(path, { token, method: "PATCH", body: { read: true } })).status, 200);
-  assert.equal(env.MESSAGES.putOptions.get(key).expiration, first);
-  assert.equal((await call(path, { token, method: "PATCH", body: { read: false } })).status, 200);
-  assert.equal(env.MESSAGES.putOptions.get(key).expiration, first);
-  // 期限なしで入っていた古いものも，既読にするときは受け付けた時刻から数えた期限を付ける
-  const old = oldMessage(env.MESSAGES, Date.now() - 100 * DAY_MS, 1);
-  await call(`/messages/${encodeURIComponent(old)}`, { token, method: "PATCH", body: { read: true } });
-  const exp = env.MESSAGES.putOptions.get(old).expiration * 1000;
-  assert.ok(Math.abs(exp - (Date.now() + 80 * DAY_MS)) < 5000, "残りは80日");
+  assert.equal(env.MESSAGES.putOptions.get(key).expiration, undefined);
+  assert.equal(env.MESSAGES.putOptions.get(key).expirationTtl, undefined);
 });
 
-test("保管期間：同じ既読の状態にするときは KV に書き込まない", async () => {
+test("保管：同じ既読の状態にするときは KV に書き込まない", async () => {
   await send(goodBody());
   const key = messagePuts()[0];
   const token = await loginAs("boss", "admin");
@@ -587,57 +567,28 @@ test("保管期間：同じ既読の状態にするときは KV に書き込ま�
   assert.equal(env.MESSAGES.puts.length, n);
 });
 
-test("自動の片付け：保管期間を過ぎたものだけを消す（期限なしで入っていた古いものも）", async () => {
-  const kv = env.MESSAGES;
-  const now = Date.now();
-  const fresh = oldMessage(kv, now - 10 * DAY_MS, 1);
-  const edge = oldMessage(kv, now - 179 * DAY_MS, 2);
-  const expired1 = oldMessage(kv, now - 181 * DAY_MS, 3);
-  const expired2 = oldMessage(kv, now - 400 * DAY_MS, 4, { withExpiration: true });
-  const noMeta = oldMessage(kv, now - 200 * DAY_MS, 5, { metadata: false }); // metadata がないものはキーの時刻で数える
-  kv.store.set("other:key", { value: "x" });
-  const waits = [];
-  await worker.scheduled({ cron: "0 18 * * *" }, env, { waitUntil: (p) => waits.push(p) });
-  await Promise.all(waits);
-  assert.deepEqual([...kv.store.keys()].sort(), [edge, fresh, "other:key"].sort());
-  assert.deepEqual(kv.deletes.sort(), [expired1, expired2, noMeta].sort());
-  assert.deepEqual(JSON.parse(logs.at(-1)), { event: "contact_cleanup", deleted: 3, left: 0, days: 180 });
-});
-
-test("自動の片付け：1回に消すのは200件まで．残りは次の回に消す", async () => {
-  const now = Date.now();
-  for (let i = 0; i < 205; i++) oldMessage(env.MESSAGES, now - (200 * DAY_MS + i * 1000), i);
-  const waits = [];
-  await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
-  await Promise.all(waits);
-  assert.equal(env.MESSAGES.deletes.length, 200);
-  assert.equal(JSON.parse(logs.at(-1)).left, 5);
-});
-
-test("自動の片付け：記録に個人の情報を残さない", async () => {
-  oldMessage(env.MESSAGES, Date.now() - 300 * DAY_MS);
-  const waits = [];
-  await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
-  await Promise.all(waits);
-  const all = logs.join("\n");
-  for (const s of ["古い 太郎", "old@example.com", "前の相談", "msg:"]) assert.ok(!all.includes(s), s);
-});
-
-test("一覧と中身：保管期間を過ぎたものは出さずに消す", async () => {
+test("保管：古いお問い合わせ（何年も前のものも）一覧と中身に出て，消えない", async () => {
   const token = await loginAs("boss", "admin");
   const now = Date.now();
-  const keep = oldMessage(env.MESSAGES, now - DAY_MS, 1);
-  const gone = oldMessage(env.MESSAGES, now - 200 * DAY_MS, 2);
+  const recent = oldMessage(env.MESSAGES, now - DAY_MS, 1);
+  const old = oldMessage(env.MESSAGES, now - 800 * DAY_MS, 2);
+  const noMeta = oldMessage(env.MESSAGES, now - 400 * DAY_MS, 3, { metadata: false });
   const list = await call("/messages", { token });
   assert.equal(list.status, 200);
-  assert.deepEqual(list.data.items.map((i) => i.id), [keep]);
-  assert.equal(list.data.retentionDays, 180);
-  assert.ok(!env.MESSAGES.store.has(gone));
+  assert.deepEqual(list.data.items.map((i) => i.id).sort(), [recent, old, noMeta].sort());
+  assert.equal(list.data.items.find((i) => i.id === noMeta).at, new Date(now - 400 * DAY_MS).toISOString(), "at がないものはキーの時刻");
+  const one = await call(`/messages/${encodeURIComponent(old)}`, { token });
+  assert.equal(one.status, 200);
+  assert.equal(env.MESSAGES.deletes.length, 0, "見ただけでは消さない");
+});
 
-  const gone2 = oldMessage(env.MESSAGES, now - 200 * DAY_MS, 3);
-  const one = await call(`/messages/${encodeURIComponent(gone2)}`, { token });
-  assert.equal(one.status, 404);
-  assert.ok(!env.MESSAGES.store.has(gone2));
+test("保管：削除したときだけ消える", async () => {
+  const token = await loginAs("boss", "admin");
+  const key = oldMessage(env.MESSAGES, Date.now() - 800 * DAY_MS, 1);
+  const del = await call(`/messages/${encodeURIComponent(key)}`, { token, method: "DELETE" });
+  assert.equal(del.status, 200);
+  assert.deepEqual(env.MESSAGES.deletes, [key]);
+  assert.equal((await call(`/messages/${encodeURIComponent(key)}`, { token })).status, 404);
 });
 
 test("一覧と中身：画面に要らないもの（受け付けたページなど）は返さない", async () => {
@@ -648,7 +599,7 @@ test("一覧と中身：画面に要らないもの（受け付けたページ�
   assert.deepEqual(Object.keys(list.data.items[0]).sort(), ["at", "id", "name", "read", "subject"]);
   assert.ok(!JSON.stringify(list.data).includes("taro@example.com"), "一覧にメールアドレスは入れない");
   const one = await call(`/messages/${encodeURIComponent(key)}`, { token });
-  assert.deepEqual(Object.keys(one.data).sort(), ["at", "email", "expires", "id", "lang", "message", "name", "read", "subject"]);
+  assert.deepEqual(Object.keys(one.data).sort(), ["at", "email", "id", "lang", "message", "name", "read", "subject"]);
   const patched = await call(`/messages/${encodeURIComponent(key)}`, { token, method: "PATCH", body: { read: true } });
   assert.deepEqual(patched.data, { id: key, read: true }, "既読にしたときは中身を返さない");
 });

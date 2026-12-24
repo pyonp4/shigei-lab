@@ -47,8 +47,8 @@ export const forgetList = () => (cache = null);
 export async function getMessage(id) {
   if (DEMO) {
     const m = demo.get(id);
-    if (!m) throw new MessagesError("not_found", "見つかりません（削除されたか，保管期間を過ぎた可能性があります）");
-    return { id, ...m, expires: new Date(Date.parse(m.at) + 180 * 864e5).toISOString() };
+    if (!m) throw new MessagesError("not_found", "見つかりません（削除された可能性があります）");
+    return { id, ...m };
   }
   return call(`/messages/${encodeURIComponent(id)}`);
 }
@@ -75,5 +75,5 @@ const demo = new Map([
 ]);
 function demoList() {
   const items = [...demo].map(([id, m]) => ({ id, at: m.at, name: m.name, subject: m.subject, read: m.read }));
-  return { demo: true, items, unread: items.filter((i) => !i.read).length, retentionDays: 180 };
+  return { demo: true, items, unread: items.filter((i) => !i.read).length };
 }

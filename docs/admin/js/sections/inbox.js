@@ -28,7 +28,7 @@ async function renderList(main, ctx) {
   const items = data.items;
   main.replaceChildren(
     head(
-      `サイトのお問い合わせフォームから届いた内容です．返信は，開いた画面の「メールで返信する」から，自分のメールで送ってください．届いた日から${data.retentionDays || 180}日たつと自動で削除されます．`
+      `サイトのお問い合わせフォームから届いた内容です．返信は，開いた画面の「メールで返信する」から，自分のメールで送ってください．自動では消えません．返信し終えて要らなくなったものは，削除してください．`
     ),
     data.demo ? h("p", { class: "notice" }, "お試しモードなので，見本のお問い合わせを出しています．") : "",
     h("section", { class: "panel", "aria-labelledby": "inbox-h" }, [
@@ -101,8 +101,6 @@ async function renderOne(main, ctx, id) {
         h("dd", {}, when(m.at, true)),
         m.lang === "en" ? h("dt", {}, "言葉") : null,
         m.lang === "en" ? h("dd", {}, "英語のページから") : null,
-        m.expires ? h("dt", {}, "自動で削除") : null,
-        m.expires ? h("dd", {}, `${when(m.expires, true).split(" ")[0]}ごろ（届いた日から決まった日数で消えます）`) : null,
       ]),
       // 中身は送った人が書いた文字なので，そのまま文字として出す（HTML として扱わない）
       h("div", { class: "message__body" }, m.message),

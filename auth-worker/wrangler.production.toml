@@ -44,11 +44,6 @@ class_name = "ContactQuota"
 tag = "v1"
 new_sqlite_classes = ["ContactQuota"]
 
-# 保管期間（CONTACT_RETENTION_DAYS．入れないときは180日）を過ぎたお問い合わせを，毎日1回消す（Cron Triggers．無料）
-# 時刻は UTC．"0 18 * * *" は日本時間の毎朝3時．worker.js の scheduled が動く
-[triggers]
-crons = ["0 18 * * *"]
-
 # Workers Logs（無料プランで1日20万行，3日間残る）．Worker の「Observability」→「Logs」で見る（README の 10）
 # worker.js が出すのは，お問い合わせ1件ごとの結果の理由（result）と件数だけ．
 # 呼び出しごとの自動の記録（invocation_logs）は，送信元の情報が入りうるので残さない

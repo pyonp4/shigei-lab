@@ -27,9 +27,7 @@
 //   /contact        … サイトのお問い合わせフォームから送られた内容を受け取り，MESSAGES に入れる
 //   /messages       … お問い合わせの一覧・中身・既読・削除（管理者と「お問い合わせ担当」の人だけ．ID とパスワードでログインした人に限る）
 //
-// お問い合わせは，受け付けた日から決まった日数（CONTACT_RETENTION_DAYS．入れないときは180日）で自動で消える．
-//   CONTACT_RETENTION_DAYS … （なくてもよい）保管する日数（30〜730）．保存するときに KV の期限として付ける
-//   期限の付いていない古いものは，毎日1回（日本時間の3時）の自動の片付け（下の scheduled）で消す
+// お問い合わせは自動では消さない．編集画面で「削除」したときだけ消える
 //
 // お問い合わせのロボット対策（Cloudflare Turnstile）に，さらに次を入れる
 //   TURNSTILE_SECRET_KEY      … Turnstile のウィジェットの Secret key（種類は Secret にする）．ないときは受け付けない
@@ -46,10 +44,6 @@
 const STATE_COOKIE = "shigei_lab_login";
 
 export default {
-  // 毎日1回（wrangler.production.toml の [triggers]），保管期間を過ぎたお問い合わせを消す
-  async scheduled(controller, env, ctx) {
-    ctx.waitUntil(cleanupMessages(env));
-  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/login") return login(url, env);
@@ -331,47 +325,8 @@ const messageKey = (now) => `msg:${String(9999999999999 - now).padStart(13, "0")
 const isMessageKey = (k) => /^msg:\d{13}:[0-9a-f-]{36}$/.test(k);
 const summary = (m) => ({ at: m.at, name: m.name.slice(0, 40), subject: m.subject.slice(0, 60), read: !!m.read });
 
-// ===== お問い合わせの保管期間 =====
-// 受け付けた時刻（at）から決まった日数で消える．既読・未読を切り替えても，期限は延ばさない（いつも at から数える）
-const RETENTION_DEFAULT = 180;
-const CLEANUP_MAX = 200; // 1回の片付けで消す数の上限（KV の無料枠は削除が1日1000回）
-const retentionDays = (env) => {
-  const n = Number(env.CONTACT_RETENTION_DAYS);
-  return Number.isInteger(n) && n >= 30 && n <= 730 ? n : RETENTION_DEFAULT;
-};
-// キーの数字から受け付けた時刻を戻す（KV に入れた時刻なので，at がないものにも使える）
+// キーの数字から受け付けた時刻を戻す（at がない古いものに使う）
 const keyTime = (key) => 9999999999999 - Number(String(key).slice(4, 17));
-const receivedAt = (key, at) => {
-  const t = Date.parse(at || "");
-  return Number.isFinite(t) ? t : keyTime(key);
-};
-// KV に付ける期限（1970年からの秒）
-const expirationOf = (env, key, at) => Math.floor((receivedAt(key, at) + retentionDays(env) * DAY) / 1000);
-// 期限を過ぎたか．KV は期限の60秒前より近い期限を受け付けないので，それも過ぎたものとして扱う
-const isExpired = (env, key, at, now = Date.now()) => expirationOf(env, key, at) * 1000 <= now + 60 * 1000;
-
-// 保管期間を過ぎたお問い合わせを消す（毎日1回）．結果は件数だけを Workers Logs に残す
-async function cleanupMessages(env, now = Date.now()) {
-  if (!env.MESSAGES) return { deleted: 0, left: 0 };
-  let deleted = 0;
-  let left = 0;
-  let cursor;
-  do {
-    const page = await env.MESSAGES.list({ prefix: "msg:", cursor });
-    for (const k of page.keys) {
-      if (!isMessageKey(k.name) || !isExpired(env, k.name, k.metadata?.at, now)) continue;
-      if (deleted >= CLEANUP_MAX) {
-        left++; // 残りは次の日に消す
-        continue;
-      }
-      await env.MESSAGES.delete(k.name);
-      deleted++;
-    }
-    cursor = page.list_complete ? null : page.cursor;
-  } while (cursor);
-  console.log(JSON.stringify({ event: "contact_cleanup", deleted, left, days: retentionDays(env) }));
-  return { deleted, left };
-}
 
 // サイトのフォームから受け取る．結果は理由ごとに Workers Logs に1行残す（下の contactLog）
 async function contact(request, env) {
@@ -479,7 +434,7 @@ async function receiveContact(request, env, note) {
   const record = { ...m, at: new Date(now).toISOString(), lang: body.lang === "en" ? "en" : "ja", page, read: false };
   try {
     const key = messageKey(now);
-    await env.MESSAGES.put(key, JSON.stringify(record), { metadata: summary(record), expiration: expirationOf(env, key, record.at) });
+    await env.MESSAGES.put(key, JSON.stringify(record), { metadata: summary(record) });
   } catch {
     // KV の無料枠（書き込み1日1000回）を使い切ったときなど．サイトにはメールでの問い合わせを案内する
     return (note.result = "save_failed"), contactUnavailable(request, env);
@@ -618,9 +573,8 @@ async function verifyTurnstile(token, ip, env) {
 
 // 編集画面から読む・既読にする・消す．管理者と「お問い合わせ担当」の人だけ（authorize の inbox）
 // 返すのは画面に出すものだけにする（一覧は名前・件名・日時・既読，中身はそれにメールアドレス・本文・言葉）
-const LIST_DELETE_MAX = 20; // 一覧を読むついでに消す数の上限（残りは毎日の片付けで消す）
 const messageDetail = (id, r) => ({ id, at: r.at, name: r.name, email: r.email, subject: r.subject, message: r.message, lang: r.lang === "en" ? "en" : "ja", read: !!r.read });
-const notFound = (request, env) => json(request, env, { error: "not_found", message: "見つかりません（削除されたか，保管期間を過ぎた可能性があります）" }, 404);
+const notFound = (request, env) => json(request, env, { error: "not_found", message: "見つかりません（削除された可能性があります）" }, 404);
 
 async function messages(request, url, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
@@ -629,27 +583,20 @@ async function messages(request, url, env) {
   if (!env.MESSAGES) return json(request, env, { error: "not_configured", message: "お問い合わせの保管庫（MESSAGES）がまだつながっていません" }, 501);
 
   const id = decodeURIComponent(url.pathname.slice("/messages/".length));
-  const now = Date.now();
   if (url.pathname === "/messages") {
     if (request.method !== "GET") return json(request, env, { error: "method" }, 405);
     const items = [];
-    const expired = [];
     let cursor;
     do {
       const page = await env.MESSAGES.list({ prefix: "msg:", cursor });
       for (const k of page.keys) {
         if (!isMessageKey(k.name)) continue;
         const m = k.metadata || {};
-        if (isExpired(env, k.name, m.at, now)) {
-          expired.push(k.name);
-          continue;
-        }
         items.push({ id: k.name, at: m.at || new Date(keyTime(k.name)).toISOString(), name: String(m.name || ""), subject: String(m.subject || ""), read: !!m.read });
       }
       cursor = page.list_complete ? null : page.cursor;
     } while (cursor && items.length < 2000);
-    for (const key of expired.slice(0, LIST_DELETE_MAX)) await env.MESSAGES.delete(key);
-    return json(request, env, { items, unread: items.filter((i) => !i.read).length, retentionDays: retentionDays(env) });
+    return json(request, env, { items, unread: items.filter((i) => !i.read).length });
   }
   if (!isMessageKey(id)) return notFound(request, env);
   if (request.method === "DELETE") {
@@ -660,21 +607,17 @@ async function messages(request, url, env) {
   const raw = await env.MESSAGES.get(id);
   if (!raw) return notFound(request, env);
   const record = JSON.parse(raw);
-  if (isExpired(env, id, record.at, now)) {
-    await env.MESSAGES.delete(id);
-    return notFound(request, env);
-  }
   if (request.method === "PATCH") {
     const body = await request.json().catch(() => ({}));
     const read = !!body?.read;
-    // 変わらないときは書き込まない（KV の無料枠を使わない）．期限は受け付けた時刻から数えたまま（延ばさない）
+    // 変わらないときは書き込まない（KV の無料枠を使わない）
     if (read !== !!record.read) {
       record.read = read;
-      await env.MESSAGES.put(id, JSON.stringify(record), { metadata: summary(record), expiration: expirationOf(env, id, record.at) });
+      await env.MESSAGES.put(id, JSON.stringify(record), { metadata: summary(record) });
     }
     return json(request, env, { id, read });
   }
-  return json(request, env, { ...messageDetail(id, record), expires: new Date(expirationOf(env, id, record.at) * 1000).toISOString() });
+  return json(request, env, messageDetail(id, record));
 }
 
 // ===== ID とパスワードのログイン =====
