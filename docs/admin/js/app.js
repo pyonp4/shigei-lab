@@ -5,7 +5,7 @@ import { passwordLogin, me, serverLogout, setupNeeded, setup } from "./auth.js";
 import { openDialog } from "./dialog.js";
 import { h, toast } from "./ui.js";
 import { icon } from "./icons.js";
-import { listMessages } from "./messages.js";
+import { listMessages, canReadInbox } from "./messages.js";
 
 // 左のメニュー．id はページの場所（#/news など）．module は sections/ の中のファイル
 // when があるものは，その人に当てはまるときだけ出す
@@ -15,7 +15,7 @@ const NAV = [
     group: "",
     items: [
       { id: "", module: "home", label: "ダッシュボード", icon: "home" },
-      { id: "inbox", module: "inbox", label: "お問い合わせ", icon: "mail" },
+      { id: "inbox", module: "inbox", label: "お問い合わせ", icon: "mail", when: canReadInbox },
       { id: "analytics", module: "analytics", label: "アクセス解析", icon: "chart" },
     ],
   },
@@ -67,7 +67,7 @@ async function start() {
 async function loadUser() {
   if (DEMO || isPasswordLogin()) {
     const d = await me();
-    return { login: d.user.id, name: d.user.name, avatar: "", canPush: true, role: d.user.role, mustChange: d.user.mustChange, via: "password", githubTokenExpires: d.githubTokenExpires };
+    return { login: d.user.id, name: d.user.name, avatar: "", canPush: true, role: d.user.role, inbox: !!d.user.inbox, mustChange: d.user.mustChange, via: "password", githubTokenExpires: d.githubTokenExpires };
   }
   return { ...(await whoAmI()), role: "", via: "github" };
 }

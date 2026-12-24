@@ -32,3 +32,4 @@ class_name = "ContactQuota"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ContactQuota"]
+

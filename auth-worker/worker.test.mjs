@@ -1,4 +1,4 @@
-// worker.js の /contact（お問い合わせの受け付け）を確かめるテスト
+// worker.js の /contact（お問い合わせの受け付け）・/messages（読める人と保管期間）・自動の片付けを確かめるテスト
 //   node --test auth-worker/worker.test.mjs
 // Cloudflare に送る代わりに fetch を差し替え，KV（MESSAGES）も書き込みを数えるだけの偽物にする
 import { test, beforeEach, afterEach } from "node:test";
@@ -9,24 +9,39 @@ import worker, { ContactQuota } from "./worker.js";
 const ORIGIN = "https://pyonp4.github.io";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-// 書き込み（put）を記録する KV の偽物
+// 書き込み（put）を記録する KV の偽物．期限（expiration）と metadata も覚え，list はキーの順に返す
 function fakeKV() {
   const store = new Map();
   const puts = [];
+  const deletes = [];
   return {
     puts,
+    deletes,
+    store,
+    putOptions: new Map(),
     async get(key) {
-      return store.has(key) ? store.get(key) : null;
+      return store.has(key) ? store.get(key).value : null;
     },
-    async put(key, value, options) {
+    async put(key, value, options = {}) {
+      if (options.expiration !== undefined && options.expiration * 1000 < Date.now() + 60 * 1000) throw new Error("expiration too soon");
       puts.push(key);
-      store.set(key, value);
+      this.putOptions.set(key, options);
+      store.set(key, { value, metadata: options.metadata, expiration: options.expiration });
     },
     async delete(key) {
+      deletes.push(key);
       store.delete(key);
     },
-    async list() {
-      return { keys: [], list_complete: true };
+    async list({ prefix = "", cursor } = {}) {
+      const names = [...store.keys()].filter((k) => k.startsWith(prefix)).sort();
+      const start = Number(cursor || 0);
+      const page = names.slice(start, start + 1000);
+      const done = start + 1000 >= names.length;
+      return {
+        keys: page.map((name) => ({ name, metadata: store.get(name).metadata, expiration: store.get(name).expiration })),
+        list_complete: done,
+        cursor: done ? undefined : String(start + 1000),
+      };
     },
   };
 }
@@ -482,4 +497,195 @@ test("記録：お問い合わせ以外（ログインなど）や OPTIONS で�
   await worker.fetch(new Request("https://w.example/contact", { method: "OPTIONS", headers: { origin: ORIGIN } }), env);
   await worker.fetch(new Request("https://w.example/"), env);
   assert.equal(logs.length, 0);
+});
+
+// ===== お問い合わせの保管（自動では消さない．削除したときだけ消える） =====
+const DAY_MS = 24 * 60 * 60 * 1000;
+const keyAt = (ms, n = 0) => `msg:${String(9999999999999 - ms).padStart(13, "0")}:${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
+// 古いお問い合わせを KV に直に入れる
+function oldMessage(kv, ms, n = 0, { metadata = true } = {}) {
+  const key = keyAt(ms, n);
+  const record = { name: "古い 太郎", email: "old@example.com", subject: "前の相談", message: "本文", at: new Date(ms).toISOString(), lang: "ja", page: "/x", read: false };
+  kv.store.set(key, {
+    value: JSON.stringify(record),
+    metadata: metadata ? { at: record.at, name: record.name, subject: record.subject, read: false } : undefined,
+  });
+  return key;
+}
+
+test("保管：受け付けたものに期限を付けない（自動では消えない）", async () => {
+  await send(goodBody());
+  const key = messagePuts()[0];
+  const options = env.MESSAGES.putOptions.get(key);
+  assert.equal(options.expiration, undefined);
+  assert.equal(options.expirationTtl, undefined);
+});
+
+test("保管：自動で消す仕組み（scheduled）を持たない", () => {
+  assert.equal(worker.scheduled, undefined);
+});
+
+// ===== ログインした人を作る（KV に直に入れる） =====
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function loginAs(id, role, { inbox, mustChange = false } = {}) {
+  env.ACCOUNTS ||= fakeKV();
+  const user = { id, name: `${id} さん`, role, created: "2026-01-01T00:00:00Z", mustChange, salt: "s", iter: 10000, hash: "h" };
+  if (inbox !== undefined) user.inbox = inbox;
+  env.ACCOUNTS.store.set(`user:${id}`, { value: JSON.stringify(user), metadata: { name: user.name, role, inbox: !!inbox } });
+  const token = `sl_${id}.${"A".repeat(43)}`;
+  const now = Date.now();
+  env.ACCOUNTS.store.set(`sess:${id}:${await sha256hex(token)}`, { value: JSON.stringify({ created: now, seen: now }) });
+  return token;
+}
+async function call(path, { token, method = "GET", body } = {}) {
+  const headers = { origin: ORIGIN };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body) headers["content-type"] = "application/json";
+  const res = await worker.fetch(new Request(`https://w.example${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }), env);
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+
+test("保管：既読・未読を切り替えても，期限を付けない", async () => {
+  await send(goodBody());
+  const key = messagePuts()[0];
+  const token = await loginAs("boss", "admin");
+  const path = `/messages/${encodeURIComponent(key)}`;
+  assert.equal((await call(path, { token, method: "PATCH", body: { read: true } })).status, 200);
+  assert.equal(env.MESSAGES.putOptions.get(key).expiration, undefined);
+  assert.equal(env.MESSAGES.putOptions.get(key).expirationTtl, undefined);
+});
+
+test("保管：同じ既読の状態にするときは KV に書き込まない", async () => {
+  await send(goodBody());
+  const key = messagePuts()[0];
+  const token = await loginAs("boss", "admin");
+  const n = env.MESSAGES.puts.length;
+  await call(`/messages/${encodeURIComponent(key)}`, { token, method: "PATCH", body: { read: false } });
+  assert.equal(env.MESSAGES.puts.length, n);
+});
+
+test("保管：古いお問い合わせ（何年も前のものも）一覧と中身に出て，消えない", async () => {
+  const token = await loginAs("boss", "admin");
+  const now = Date.now();
+  const recent = oldMessage(env.MESSAGES, now - DAY_MS, 1);
+  const old = oldMessage(env.MESSAGES, now - 800 * DAY_MS, 2);
+  const noMeta = oldMessage(env.MESSAGES, now - 400 * DAY_MS, 3, { metadata: false });
+  const list = await call("/messages", { token });
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.data.items.map((i) => i.id).sort(), [recent, old, noMeta].sort());
+  assert.equal(list.data.items.find((i) => i.id === noMeta).at, new Date(now - 400 * DAY_MS).toISOString(), "at がないものはキーの時刻");
+  const one = await call(`/messages/${encodeURIComponent(old)}`, { token });
+  assert.equal(one.status, 200);
+  assert.equal(env.MESSAGES.deletes.length, 0, "見ただけでは消さない");
+});
+
+test("保管：削除したときだけ消える", async () => {
+  const token = await loginAs("boss", "admin");
+  const key = oldMessage(env.MESSAGES, Date.now() - 800 * DAY_MS, 1);
+  const del = await call(`/messages/${encodeURIComponent(key)}`, { token, method: "DELETE" });
+  assert.equal(del.status, 200);
+  assert.deepEqual(env.MESSAGES.deletes, [key]);
+  assert.equal((await call(`/messages/${encodeURIComponent(key)}`, { token })).status, 404);
+});
+
+test("一覧と中身：画面に要らないもの（受け付けたページなど）は返さない", async () => {
+  const token = await loginAs("boss", "admin");
+  await send(goodBody());
+  const key = messagePuts()[0];
+  const list = await call("/messages", { token });
+  assert.deepEqual(Object.keys(list.data.items[0]).sort(), ["at", "id", "name", "read", "subject"]);
+  assert.ok(!JSON.stringify(list.data).includes("taro@example.com"), "一覧にメールアドレスは入れない");
+  const one = await call(`/messages/${encodeURIComponent(key)}`, { token });
+  assert.deepEqual(Object.keys(one.data).sort(), ["at", "email", "id", "lang", "message", "name", "read", "subject"]);
+  const patched = await call(`/messages/${encodeURIComponent(key)}`, { token, method: "PATCH", body: { read: true } });
+  assert.deepEqual(patched.data, { id: key, read: true }, "既読にしたときは中身を返さない");
+});
+
+// ===== お問い合わせを読める人 =====
+test("お問い合わせを読める人：管理者と「お問い合わせ担当」の編集者だけ", async () => {
+  await send(goodBody());
+  const key = messagePuts()[0];
+  env.GITHUB_CLIENT_ID = "github-client";
+  const who = {
+    admin: await loginAs("boss", "admin"),
+    inboxEditor: await loginAs("helper", "editor", { inbox: true }),
+    editor: await loginAs("writer", "editor"),
+    editorFalse: await loginAs("writer2", "editor", { inbox: false }),
+    github: "gho_githubtoken",
+    none: undefined,
+  };
+  const expect = { admin: 200, inboxEditor: 200, editor: 403, editorFalse: 403, github: 403, none: 401 };
+  const path = `/messages/${encodeURIComponent(key)}`;
+  for (const [name, token] of Object.entries(who)) {
+    for (const [method, p, body] of [["GET", "/messages"], ["GET", path], ["PATCH", path, { read: true }]]) {
+      const res = await call(p, { token, method, body });
+      assert.equal(res.status, expect[name], `${name} ${method} ${p}`);
+      if (res.status !== 200) assert.ok(!JSON.stringify(res.data).includes("taro@example.com"));
+    }
+  }
+  // 削除も同じ．読めない人が消そうとしても消えない
+  for (const name of ["editor", "github", "none"]) assert.equal((await call(path, { token: who[name], method: "DELETE" })).status, expect[name]);
+  assert.ok(env.MESSAGES.store.has(key));
+  assert.equal((await call(path, { token: who.inboxEditor, method: "DELETE" })).status, 200);
+  assert.ok(!env.MESSAGES.store.has(key));
+  const gh = await call("/messages", { token: who.github });
+  assert.match(gh.data.message, /ログインIDとパスワード/);
+});
+
+test("お問い合わせを読める人：仮のパスワードのままでは読めない", async () => {
+  const token = await loginAs("newbie", "editor", { inbox: true, mustChange: true });
+  assert.equal((await call("/messages", { token })).status, 403);
+});
+
+test("アカウント：管理者は「お問い合わせ担当」を付け外しでき，記録に残る", async () => {
+  const admin = await loginAs("boss", "admin");
+  await loginAs("writer", "editor");
+  let res = await call("/accounts/writer", { token: admin, method: "PATCH", body: { inbox: true } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.user.inbox, true);
+  assert.equal(JSON.parse(await env.ACCOUNTS.get("user:writer")).inbox, true);
+  const list = await call("/accounts", { token: admin });
+  assert.equal(list.data.items.find((u) => u.id === "writer").inbox, true);
+  assert.equal(list.data.items.find((u) => u.id === "boss").inbox, false);
+  const logOf = () => [...env.ACCOUNTS.store].filter(([k]) => k.startsWith("log:")).map(([, v]) => v.metadata);
+  assert.ok(logOf().some((m) => m.action === "account_update" && m.detail.includes("お問い合わせ担当にする")));
+
+  // 付けたら読める，外したら読めない
+  const writer = await loginAs("writer", "editor", { inbox: true });
+  assert.equal((await call("/messages", { token: writer })).status, 200);
+  res = await call("/accounts/writer", { token: admin, method: "PATCH", body: { inbox: false } });
+  assert.equal(res.data.user.inbox, false);
+  assert.equal((await call("/messages", { token: writer })).status, 403);
+  assert.ok(logOf().some((m) => m.detail.includes("お問い合わせ担当から外す")));
+
+  assert.equal((await call("/accounts/writer", { token: admin, method: "PATCH", body: { inbox: "yes" } })).status, 400);
+});
+
+test("アカウント：「お問い合わせ担当」を変えられるのは管理者だけ", async () => {
+  const helper = await loginAs("helper", "editor", { inbox: true });
+  await loginAs("writer", "editor");
+  assert.equal((await call("/accounts/writer", { token: helper, method: "PATCH", body: { inbox: true } })).status, 403);
+  env.GITHUB_CLIENT_ID = "github-client";
+  assert.equal((await call("/accounts/writer", { token: "gho_githubtoken", method: "PATCH", body: { inbox: true } })).status, 401);
+  assert.equal(JSON.parse(await env.ACCOUNTS.get("user:writer")).inbox, undefined);
+});
+
+test("アカウント：追加するときに「お問い合わせ担当」を付けられる", async () => {
+  const admin = await loginAs("boss", "admin");
+  env.PBKDF2_ITER = "10000";
+  const res = await call("/accounts", { token: admin, method: "POST", body: { id: "helper2", name: "担当", role: "editor", inbox: true } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.user.inbox, true);
+  const plain = await call("/accounts", { token: admin, method: "POST", body: { id: "plain2", name: "編集", role: "editor" } });
+  assert.equal(plain.data.user.inbox, false);
+});
+
+test("ログイン中の人（/auth/me）に「お問い合わせ担当」かどうかを返す", async () => {
+  const token = await loginAs("helper", "editor", { inbox: true });
+  const res = await call("/auth/me", { token });
+  assert.equal(res.data.user.inbox, true);
+  assert.ok(!("hash" in res.data.user) && !("salt" in res.data.user));
 });

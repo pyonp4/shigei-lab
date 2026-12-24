@@ -42,7 +42,7 @@ export async function passwordLogin(id, password) {
   return data.user;
 }
 export async function me() {
-  if (DEMO) return { user: { id: "demo", name: "お試し", role: "admin", mustChange: false }, githubTokenExpires: demoExpires() };
+  if (DEMO) return { user: { id: "demo", name: "お試し", role: "admin", inbox: false, mustChange: false }, githubTokenExpires: demoExpires() };
   return call("/auth/me");
 }
 export async function serverLogout() {
@@ -80,14 +80,14 @@ export async function listAccounts() {
   if (DEMO) return { items: [...demoUsers.values()].map((u) => ({ ...u })), me: "demo" };
   return call("/accounts");
 }
-export async function createAccount({ id, name, role }) {
+export async function createAccount({ id, name, role, inbox = false }) {
   if (DEMO) {
     await wait();
     if (demoUsers.has(id)) throw new AuthError("exists", "このログインIDはもう使われています");
-    demoUsers.set(id, { id, name, role, created: new Date().toISOString(), lastLogin: null, mustChange: true, locked: false });
+    demoUsers.set(id, { id, name, role, inbox, created: new Date().toISOString(), lastLogin: null, mustChange: true, locked: false });
     return { user: demoUsers.get(id), password: "Demo7xKp2QwR9mTz" };
   }
-  return call("/accounts", { method: "POST", body: { id, name, role } });
+  return call("/accounts", { method: "POST", body: { id, name, role, inbox } });
 }
 export async function updateAccount(id, changes) {
   if (DEMO) {
@@ -100,6 +100,7 @@ export async function updateAccount(id, changes) {
       }
       u.role = changes.role;
     }
+    if (changes.inbox !== undefined) u.inbox = changes.inbox;
     if (changes.unlock) u.locked = false;
     if (changes.resetPassword) u.mustChange = true;
     return { user: u, password: changes.resetPassword ? "Demo4nVb8LcX3hJs" : null };
@@ -141,10 +142,10 @@ const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 const demoExpires = () => new Date(Date.now() + 20 * 24 * 3600e3).toISOString().slice(0, 10);
 const demoUsers = new Map(
   [
-    { id: "demo", name: "お試し", role: "admin", created: ago(24 * 200), lastLogin: ago(0.1), mustChange: false, locked: false },
-    { id: "shigei", name: "重井 先生", role: "admin", created: ago(24 * 180), lastLogin: ago(24 * 3), mustChange: false, locked: false },
-    { id: "kadai-taro", name: "鹿大 太郎", role: "editor", created: ago(24 * 30), lastLogin: ago(26), mustChange: false, locked: true },
-    { id: "kadai-hanako", name: "鹿大 花子", role: "editor", created: ago(5), lastLogin: null, mustChange: true, locked: false },
+    { id: "demo", name: "お試し", role: "admin", inbox: false, created: ago(24 * 200), lastLogin: ago(0.1), mustChange: false, locked: false },
+    { id: "shigei", name: "重井 先生", role: "admin", inbox: false, created: ago(24 * 180), lastLogin: ago(24 * 3), mustChange: false, locked: false },
+    { id: "kadai-taro", name: "鹿大 太郎", role: "editor", inbox: true, created: ago(24 * 30), lastLogin: ago(26), mustChange: false, locked: true },
+    { id: "kadai-hanako", name: "鹿大 花子", role: "editor", inbox: false, created: ago(5), lastLogin: null, mustChange: true, locked: false },
   ].map((u) => [u.id, u])
 );
 const demoLog = () => [

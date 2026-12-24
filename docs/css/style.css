@@ -2993,6 +2993,54 @@ main .container {
   font-size: 0.9em;
 }
 
+/* 個人情報の取り扱い（利用目的・保管期間・問い合わせ先） */
+.form-privacy {
+  padding: 12px 16px;
+  border-left: 4px solid var(--color-border);
+  background: var(--color-bg-sub);
+  color: var(--color-text-sub);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.form-privacy__title {
+  margin: 0 0 4px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.form-privacy ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.form-privacy li + li {
+  margin-top: 2px;
+}
+
+/* JavaScript が動かないときの案内（フォームの代わりにメールを案内する） */
+.form-noscript {
+  margin-top: 24px;
+  padding: 12px 16px;
+  border-left: 4px solid #b3261e;
+  background: var(--color-bg-sub);
+  overflow-wrap: anywhere;
+}
+
+.form-noscript p {
+  margin: 0;
+}
+
+.form-noscript p + p {
+  margin-top: 4px;
+}
+
+/* JavaScript が動かないときは，使えない入力欄を薄く出す */
+.contact-form__fields:disabled .form-field input,
+.contact-form__fields:disabled .form-field textarea {
+  background: var(--color-bg-sub);
+}
+
 /* ロボット対策（Turnstile）の確認欄．読み込む前から高さを取っておき，表示されたときにずれないようにする
    幅は Turnstile の size: "flexible"（300px 以上で欄の幅に合わせる）にまかせる */
 .form-captcha {
