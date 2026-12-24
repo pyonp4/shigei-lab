@@ -4,6 +4,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { generateKeyPairSync, verify as cryptoVerify, createHash } from "node:crypto";
 import worker, { ContactQuota } from "./worker.js";
 
 const ORIGIN = "https://pyonp4.github.io";
@@ -540,6 +541,14 @@ async function loginAs(id, role, { inbox, mustChange = false } = {}) {
   env.ACCOUNTS.store.set(`sess:${id}:${await sha256hex(token)}`, { value: JSON.stringify({ created: now, seen: now }) });
   return token;
 }
+// GitHub でログインした人のセッション（sg_…）を KV に直に入れる
+async function loginAsGithub(login, id, { created = Date.now(), seen = created, name = "" } = {}) {
+  env.ACCOUNTS ||= fakeKV();
+  const lower = login.toLowerCase();
+  const token = `sg_${lower}.${"B".repeat(43)}`;
+  env.ACCOUNTS.store.set(`gsess:${lower}:${await sha256hex(token)}`, { value: JSON.stringify({ created, seen, login, id, name }) });
+  return token;
+}
 async function call(path, { token, method = "GET", body } = {}) {
   const headers = { origin: ORIGIN };
   if (token) headers.authorization = `Bearer ${token}`;
@@ -614,10 +623,11 @@ test("お問い合わせを読める人：管理者と「お問い合わせ担�
     inboxEditor: await loginAs("helper", "editor", { inbox: true }),
     editor: await loginAs("writer", "editor"),
     editorFalse: await loginAs("writer2", "editor", { inbox: false }),
-    github: "gho_githubtoken",
+    github: await loginAsGithub("Octo-Cat", 101),
+    rawGithubToken: "gho_githubtoken",
     none: undefined,
   };
-  const expect = { admin: 200, inboxEditor: 200, editor: 403, editorFalse: 403, github: 403, none: 401 };
+  const expect = { admin: 200, inboxEditor: 200, editor: 403, editorFalse: 403, github: 403, rawGithubToken: 401, none: 401 };
   const path = `/messages/${encodeURIComponent(key)}`;
   for (const [name, token] of Object.entries(who)) {
     for (const [method, p, body] of [["GET", "/messages"], ["GET", path], ["PATCH", path, { read: true }]]) {
@@ -627,7 +637,7 @@ test("お問い合わせを読める人：管理者と「お問い合わせ担�
     }
   }
   // 削除も同じ．読めない人が消そうとしても消えない
-  for (const name of ["editor", "github", "none"]) assert.equal((await call(path, { token: who[name], method: "DELETE" })).status, expect[name]);
+  for (const name of ["editor", "github", "rawGithubToken", "none"]) assert.equal((await call(path, { token: who[name], method: "DELETE" })).status, expect[name]);
   assert.ok(env.MESSAGES.store.has(key));
   assert.equal((await call(path, { token: who.inboxEditor, method: "DELETE" })).status, 200);
   assert.ok(!env.MESSAGES.store.has(key));
@@ -688,4 +698,509 @@ test("ログイン中の人（/auth/me）に「お問い合わせ担当」かど
   const res = await call("/auth/me", { token });
   assert.equal(res.data.user.inbox, true);
   assert.ok(!("hash" in res.data.user) && !("salt" in res.data.user));
+});
+
+// ===== GitHub App・GitHubでログイン（#99・#106・#108・#109） =====
+// GitHub（github.com・api.github.com）の代わりに，handler の返事を返す fetch の偽物．呼ばれたものを記録する
+// handler が undefined を返したら，思わぬところへ送ったものとして失敗にする
+function fakeGithub(handler) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const req = { url: String(url), method: init.method || "GET", headers: new Headers(init.headers), body: init.body };
+    calls.push(req);
+    const r = await handler(req);
+    if (r === undefined) throw new Error(`思わぬ送り先：${req.method} ${req.url}`);
+    return r instanceof Response ? r : Response.json(r);
+  };
+  return calls;
+}
+const REPO_API = "https://api.github.com/repos/pyonp4/shigei-lab";
+const ghPath = (rest) => `/gh/repos/pyonp4/shigei-lab/${rest}`;
+
+// テスト用の RSA の鍵（GitHub がくれる秘密鍵と同じ PKCS#1 の PEM と，PKCS#8 の PEM）
+function rsaKey() {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  return {
+    publicKey,
+    pkcs1: privateKey.export({ type: "pkcs1", format: "pem" }),
+    pkcs8: privateKey.export({ type: "pkcs8", format: "pem" }),
+  };
+}
+const b64urlJson = (part) => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+// JWT が RS256 で正しく署名されているか（公開鍵で確かめる）．中身を返す
+function verifyJwt(jwt, publicKey) {
+  const [h, p, sig] = jwt.split(".");
+  assert.ok(cryptoVerify("RSA-SHA256", Buffer.from(`${h}.${p}`), publicKey, Buffer.from(sig, "base64url")), "署名が正しい");
+  return { header: b64urlJson(h), payload: b64urlJson(p) };
+}
+
+// GitHub App の偽物：インストール先を返し，合言葉（installation access token）を出す
+function fakeApp(publicKey, { tokenLife = 60 * 60 * 1000, installed = true, upstream } = {}) {
+  const state = { jwts: [], tokenRequests: [], issued: 0 };
+  state.calls = fakeGithub(async (req) => {
+    if (req.url === `${REPO_API}/installation`) {
+      state.jwts.push(verifyJwt(req.headers.get("authorization").replace(/^Bearer /, ""), publicKey));
+      return installed ? { id: 4242 } : new Response("{}", { status: 404 });
+    }
+    if (req.url === "https://api.github.com/app/installations/4242/access_tokens" && req.method === "POST") {
+      verifyJwt(req.headers.get("authorization").replace(/^Bearer /, ""), publicKey);
+      state.tokenRequests.push(JSON.parse(req.body));
+      state.issued++;
+      return { token: `ghs_install${state.issued}`, expires_at: new Date(Date.now() + tokenLife).toISOString() };
+    }
+    if (req.url.startsWith(REPO_API)) return upstream ? upstream(req) : { ok: true, auth: req.headers.get("authorization") };
+    return undefined;
+  });
+  return state;
+}
+
+test("GitHub App：GitHub がくれる PKCS#1 の秘密鍵で JWT に署名し，このリポジトリだけ・決めた権限だけの合言葉で読み書きする", async () => {
+  const key = rsaKey();
+  const token = await loginAs("boss", "admin");
+  env.GITHUB_CLIENT_ID = "Iv23liTestClientId";
+  env.GITHUB_APP_PRIVATE_KEY = key.pkcs1;
+  assert.match(key.pkcs1, /BEGIN RSA PRIVATE KEY/);
+  const app = fakeApp(key.publicKey);
+  const res = await call(ghPath("contents/content/news?ref=main"), { token });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.auth, "Bearer ghs_install1", "GitHub には installation access token で送る");
+  const { header, payload } = app.jwts[0];
+  assert.equal(header.alg, "RS256");
+  assert.equal(payload.iss, "Iv23liTestClientId", "名乗りは Client ID");
+  assert.ok(payload.exp - payload.iat <= 600, "JWT は10分以内で切れる");
+  assert.ok(payload.iat <= Date.now() / 1000);
+  assert.deepEqual(app.tokenRequests[0], { repositories: ["shigei-lab"], permissions: { contents: "write", actions: "read", metadata: "read" } });
+});
+
+test("GitHub App：PKCS#8 の鍵や，改行が「\\n」や空白に変わった鍵も読める．GITHUB_APP_ID があればそれで名乗る", async () => {
+  const key = rsaKey();
+  const token = await loginAs("boss", "admin");
+  env.GITHUB_CLIENT_ID = "Iv23liTestClientId";
+  const variants = [
+    key.pkcs8,
+    key.pkcs1.replace(/\r?\n/g, "\\n"),
+    key.pkcs1.replace(/\r?\n/g, " "),
+    `  ${key.pkcs1.replace(/\r?\n/g, "\r\n")}  `,
+  ];
+  for (const pem of variants) {
+    env.GITHUB_APP_PRIVATE_KEY = pem;
+    const app = fakeApp(key.publicKey);
+    assert.equal((await call(ghPath("commits?sha=main"), { token })).status, 200, pem.slice(0, 40));
+    assert.equal(app.jwts.length, 1);
+  }
+  env.GITHUB_APP_ID = "123456";
+  env.GITHUB_APP_PRIVATE_KEY = key.pkcs8.replace(/\r?\n/g, "\\n");
+  const app = fakeApp(key.publicKey);
+  await call(ghPath("commits"), { token });
+  assert.equal(app.jwts[0].payload.iss, 123456, "App ID は数として入れる");
+});
+
+test("GitHub App：もらった合言葉は，切れる5分前まで覚えておいて使い回す", async () => {
+  const key = rsaKey();
+  const token = await loginAs("boss", "admin");
+  env.GITHUB_CLIENT_ID = "Iv23liCacheTest";
+  env.GITHUB_APP_PRIVATE_KEY = key.pkcs1;
+  let app = fakeApp(key.publicKey);
+  for (let i = 0; i < 3; i++) assert.equal((await call(ghPath("actions/runs?branch=main"), { token })).status, 200);
+  assert.equal(app.tokenRequests.length, 1, "3回とも同じ合言葉");
+
+  // 残りが5分より短い合言葉は使い回さない
+  env.GITHUB_APP_PRIVATE_KEY = key.pkcs8;
+  app = fakeApp(key.publicKey, { tokenLife: 4 * 60 * 1000 });
+  const first = await call(ghPath("commits"), { token });
+  const second = await call(ghPath("commits"), { token });
+  assert.equal(app.tokenRequests.length, 2);
+  assert.notEqual(first.data.auth, second.data.auth);
+});
+
+test("GitHub App：GitHub が 401 を返したら，覚えた合言葉を捨てて次はもらい直す", async () => {
+  const key = rsaKey();
+  const token = await loginAs("boss", "admin");
+  env.GITHUB_CLIENT_ID = "Iv23liRetry";
+  env.GITHUB_APP_PRIVATE_KEY = key.pkcs1;
+  let fail = true;
+  const app = fakeApp(key.publicKey, { upstream: () => (fail ? new Response("{}", { status: 401 }) : { ok: true }) });
+  const bad = await call(ghPath("commits"), { token });
+  assert.equal(bad.status, 502);
+  assert.match(bad.data.message, /GitHub App/);
+  fail = false;
+  assert.equal((await call(ghPath("commits"), { token })).status, 200);
+  assert.equal(app.tokenRequests.length, 2);
+});
+
+test("GitHub App：インストールされていない・鍵が読めないときは，分かる言葉で断る", async () => {
+  const key = rsaKey();
+  const token = await loginAs("boss", "admin");
+  env.GITHUB_CLIENT_ID = "Iv23liNotInstalled";
+  env.GITHUB_APP_PRIVATE_KEY = key.pkcs1;
+  fakeApp(key.publicKey, { installed: false });
+  const res = await call(ghPath("commits"), { token });
+  assert.equal(res.status, 502);
+  assert.match(res.data.message, /インストールされていません/);
+
+  const calls = fakeGithub(() => undefined);
+  for (const broken of ["not a key", "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----"]) {
+    env.GITHUB_APP_PRIVATE_KEY = broken;
+    const r = await call(ghPath("commits"), { token });
+    assert.equal(r.status, 502);
+    assert.match(r.data.message, /GITHUB_APP_PRIVATE_KEY/);
+    assert.ok(!JSON.stringify(r.data).includes("AAAA"), "鍵の中身は返さない");
+  }
+  assert.equal(calls.length, 0, "読めない鍵では GitHub に送らない");
+});
+
+test("PAT：GITHUB_APP_PRIVATE_KEY がないときは，これまでどおり GITHUB_TOKEN で読み書きする", async () => {
+  const token = await loginAs("boss", "admin");
+  env.GITHUB_TOKEN = "github_pat_fortest";
+  env.GITHUB_TOKEN_EXPIRES = "2027-04-01";
+  const calls = fakeGithub((req) => (req.url.startsWith(REPO_API) ? { auth: req.headers.get("authorization") } : undefined));
+  const res = await call(ghPath("contents/docs/data/news.json"), { token });
+  assert.equal(res.data.auth, "Bearer github_pat_fortest");
+  assert.ok(!calls.some((c) => c.url.includes("/installation")), "GitHub App は使わない");
+  const me = await call("/auth/me", { token });
+  assert.equal(me.data.githubKey, "pat");
+  assert.equal(me.data.githubTokenExpires, "2027-04-01");
+
+  // GitHub App の鍵を入れると App に切り替わり，PAT の期限は返さない
+  env.GITHUB_APP_PRIVATE_KEY = rsaKey().pkcs1;
+  env.GITHUB_CLIENT_ID = "Iv23liSwitch";
+  const me2 = await call("/auth/me", { token });
+  assert.equal(me2.data.githubKey, "app");
+  assert.equal(me2.data.githubTokenExpires, null);
+
+  // どちらもないとき
+  delete env.GITHUB_APP_PRIVATE_KEY;
+  delete env.GITHUB_TOKEN;
+  assert.equal((await call("/auth/me", { token })).data.githubKey, "none");
+  assert.equal((await call(ghPath("commits"), { token })).status, 501);
+});
+
+// ===== GitHubでログイン：/login と /callback =====
+const RETURN = `${ORIGIN}/shigei-lab/admin/`;
+const cookieOf = (res) => (res.headers.get("set-cookie") || "").split(";")[0];
+const savedOf = (cookie) => JSON.parse(decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1)));
+
+function setupGithubLogin() {
+  env.ACCOUNTS ||= fakeKV();
+  env.GITHUB_CLIENT_ID = "Iv23liLoginTest";
+  env.GITHUB_CLIENT_SECRET = "client-secret-for-test";
+}
+async function startLogin(ret = RETURN) {
+  return worker.fetch(new Request(`https://w.example/login?return=${encodeURIComponent(ret)}`), env);
+}
+
+test("/login：許可した編集画面にだけ戻す．よその場所や，よく似た別の場所は断る", async () => {
+  setupGithubLogin();
+  for (const bad of ["https://evil.example/shigei-lab/admin/", "https://pyonp4.github.io/other/", "https://pyonp4.github.io/shigei-lab/", "", "javascript:alert(1)"]) {
+    const res = await startLogin(bad);
+    assert.equal(res.status, 400, bad);
+    assert.equal(res.headers.get("set-cookie"), null);
+  }
+  assert.equal((await startLogin()).status, 302);
+});
+
+test("/login：state と PKCE（S256）を付けて GitHub へ送り，state・code_verifier・戻り先を /callback だけに送られる Cookie に置く", async () => {
+  setupGithubLogin();
+  const res = await startLogin();
+  const to = new URL(res.headers.get("location"));
+  assert.equal(to.origin + to.pathname, "https://github.com/login/oauth/authorize");
+  assert.equal(to.searchParams.get("client_id"), "Iv23liLoginTest");
+  assert.equal(to.searchParams.get("redirect_uri"), "https://w.example/callback");
+  assert.equal(to.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(to.searchParams.get("scope"), null, "広い権限（scope）を頼まない");
+  const setCookie = res.headers.get("set-cookie");
+  for (const attr of ["Path=/callback", "HttpOnly", "Secure", "SameSite=Lax", "Max-Age=600"]) assert.ok(setCookie.includes(attr), attr);
+  const saved = savedOf(cookieOf(res));
+  assert.equal(saved.state, to.searchParams.get("state"));
+  assert.equal(saved.ret, RETURN);
+  assert.match(saved.verifier, /^[A-Za-z0-9_-]{43}$/);
+  const challenge = createHash("sha256").update(saved.verifier).digest("base64url");
+  assert.equal(to.searchParams.get("code_challenge"), challenge);
+  // 毎回ちがう
+  const again = savedOf(cookieOf(await startLogin()));
+  assert.notEqual(again.state, saved.state);
+  assert.notEqual(again.verifier, saved.verifier);
+});
+
+test("/login：GitHub でのログインの準備がないときは，その旨を出す", async () => {
+  env.ACCOUNTS = fakeKV();
+  const res = await startLogin();
+  assert.equal(res.status, 501);
+  assert.match(await res.text(), /準備がまだ/);
+});
+
+// GitHub の偽物（ログイン）．push は書き込めるかどうか
+function fakeGithubLogin({ push = true, login = "Octo-Cat", id = 101, tokenOk = true } = {}) {
+  const state = { exchanges: [], revoked: [] };
+  state.calls = fakeGithub(async (req) => {
+    if (req.url === "https://github.com/login/oauth/access_token") {
+      state.exchanges.push(JSON.parse(req.body));
+      return tokenOk ? { access_token: "ghu_usertokenfortest", token_type: "bearer" } : { error: "bad_verification_code" };
+    }
+    if (req.url === "https://api.github.com/user") {
+      assert.equal(req.headers.get("authorization"), "Bearer ghu_usertokenfortest");
+      return { login, id, name: "オクト キャット" };
+    }
+    if (req.url === REPO_API) return { full_name: "pyonp4/shigei-lab", permissions: { admin: false, push, pull: true } };
+    if (req.url === `https://api.github.com/applications/Iv23liLoginTest/token` && req.method === "DELETE") {
+      state.revoked.push(JSON.parse(req.body).access_token);
+      assert.equal(req.headers.get("authorization"), `Basic ${btoa("Iv23liLoginTest:client-secret-for-test")}`);
+      return new Response(null, { status: 204 });
+    }
+    return undefined;
+  });
+  return state;
+}
+async function finishLogin({ cookie, state, code = "code-from-github" } = {}) {
+  const url = new URL("https://w.example/callback");
+  if (code) url.searchParams.set("code", code);
+  if (state !== undefined) url.searchParams.set("state", state);
+  return worker.fetch(new Request(url, { headers: cookie ? { cookie } : {} }), env);
+}
+
+test("/callback：state が違う・Cookie がない・戻り先が書き換えられたときは，GitHub に何も頼まずに断る", async () => {
+  setupGithubLogin();
+  const gh = fakeGithubLogin();
+  const cookie = cookieOf(await startLogin());
+  const saved = savedOf(cookie);
+  const tampered = `shigei_lab_login=${encodeURIComponent(JSON.stringify({ ...saved, ret: "https://evil.example/" }))}`;
+  for (const [name, args] of [
+    ["state が違う", { cookie, state: "wrong-state" }],
+    ["state がない", { cookie }],
+    ["Cookie がない", { state: saved.state }],
+    ["戻り先の書き換え", { cookie: tampered, state: saved.state }],
+    ["code がない", { cookie, state: saved.state, code: "" }],
+  ]) {
+    const res = await finishLogin(args);
+    assert.equal(res.status, 400, name);
+    assert.equal(res.headers.get("location"), null, name);
+  }
+  assert.equal(gh.calls.length, 0);
+});
+
+test("/callback：code と code_verifier で受け取った GitHub の合言葉は，確かめたらすぐ無効にし，URL にも KV にも残さない", async () => {
+  setupGithubLogin();
+  const gh = fakeGithubLogin();
+  const cookie = cookieOf(await startLogin());
+  const saved = savedOf(cookie);
+  const res = await finishLogin({ cookie, state: saved.state });
+  assert.equal(res.status, 302);
+  assert.deepEqual(gh.exchanges[0], {
+    client_id: "Iv23liLoginTest",
+    client_secret: "client-secret-for-test",
+    code: "code-from-github",
+    code_verifier: saved.verifier,
+    redirect_uri: "https://w.example/callback",
+  });
+  const location = res.headers.get("location");
+  assert.match(location, new RegExp(`^${RETURN.replace(/[.?/]/g, "\\$&")}#ghcode=[A-Za-z0-9_-]{43}$`));
+  assert.ok(res.headers.get("set-cookie").includes("Max-Age=0"), "Cookie を消す");
+  assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+  assert.deepEqual(gh.revoked, ["ghu_usertokenfortest"], "GitHub の合言葉は無効にする");
+  const everything = JSON.stringify([...res.headers]) + (await res.text()) + JSON.stringify([...env.ACCOUNTS.store]);
+  assert.ok(!everything.includes("ghu_usertokenfortest"), "GitHub の合言葉はどこにも残さない");
+  const ticketKeys = [...env.ACCOUNTS.store.keys()].filter((k) => k.startsWith("ghcode:"));
+  assert.equal(ticketKeys.length, 1);
+  assert.ok(!ticketKeys[0].includes(location.split("#ghcode=")[1]), "KV には引換券のハッシュだけ");
+  assert.equal(env.ACCOUNTS.putOptions.get(ticketKeys[0]).expirationTtl, 60);
+});
+
+test("/callback：リポジトリに書き込めない人は断り，引換券を作らない（GitHub の合言葉は無効にする）", async () => {
+  setupGithubLogin();
+  const gh = fakeGithubLogin({ push: false, login: "Visitor" });
+  const cookie = cookieOf(await startLogin());
+  const res = await finishLogin({ cookie, state: savedOf(cookie).state });
+  assert.equal(res.status, 400);
+  const text = await res.text();
+  assert.match(text, /書き込む権限がないか，GitHub App がこのリポジトリにインストールされていません/);
+  assert.match(text, /編集画面に戻る/);
+  assert.equal([...env.ACCOUNTS.store.keys()].filter((k) => k.startsWith("ghcode:") || k.startsWith("gsess:")).length, 0);
+  assert.deepEqual(gh.revoked, ["ghu_usertokenfortest"]);
+  const log = [...env.ACCOUNTS.store].filter(([k]) => k.startsWith("log:")).map(([, v]) => v.metadata);
+  assert.ok(log.some((m) => m.action === "login_fail" && m.who === "github:visitor"));
+});
+
+test("/callback：GitHub から合言葉を受け取れないときは断る", async () => {
+  setupGithubLogin();
+  fakeGithubLogin({ tokenOk: false });
+  const cookie = cookieOf(await startLogin());
+  const res = await finishLogin({ cookie, state: savedOf(cookie).state });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /受け取れませんでした/);
+});
+
+// ログインを最後まで通し，引換券を返す
+async function githubTicket(opts) {
+  setupGithubLogin();
+  fakeGithubLogin(opts);
+  const cookie = cookieOf(await startLogin());
+  const res = await finishLogin({ cookie, state: savedOf(cookie).state });
+  return res.headers.get("location").split("#ghcode=")[1];
+}
+const exchange = (code, { origin = ORIGIN } = {}) =>
+  worker.fetch(
+    new Request("https://w.example/auth/github", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code }) }),
+    env
+  );
+
+test("/auth/github：引換券は1回だけ使え，この Worker の合言葉（sg_…）に替わる", async () => {
+  const ticket = await githubTicket();
+  const res = await exchange(ticket);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.match(data.token, /^sg_octo-cat\.[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(data.user, { id: "octo-cat", name: "オクト キャット", role: "editor", inbox: false, mustChange: false, github: "Octo-Cat" });
+  assert.equal([...env.ACCOUNTS.store.keys()].filter((k) => k.startsWith("ghcode:")).length, 0, "使った引換券は消す");
+  const again = await exchange(ticket);
+  assert.equal(again.status, 400);
+  assert.match((await again.json()).message, /やり直して/);
+  // KV にはセッションのハッシュだけを置く
+  const sessionKeys = [...env.ACCOUNTS.store.keys()].filter((k) => k.startsWith("gsess:"));
+  assert.equal(sessionKeys.length, 1);
+  assert.ok(!JSON.stringify([...env.ACCOUNTS.store]).includes(data.token.split(".")[1]));
+  // 受け取った合言葉で，ほかのお願いができる
+  const me = await call("/auth/me", { token: data.token });
+  assert.equal(me.status, 200);
+  assert.equal(me.data.via, "github");
+  assert.equal(me.data.user.role, "editor");
+  const log = [...env.ACCOUNTS.store].filter(([k]) => k.startsWith("log:")).map(([, v]) => v.metadata);
+  assert.ok(log.some((m) => m.action === "login" && m.who === "github:octo-cat"));
+});
+
+test("/auth/github：60秒を過ぎた引換券・作り物の引換券・よそのページからは断る", async () => {
+  const ticket = await githubTicket();
+  const key = [...env.ACCOUNTS.store.keys()].find((k) => k.startsWith("ghcode:"));
+  const rec = JSON.parse(env.ACCOUNTS.store.get(key).value);
+  env.ACCOUNTS.store.get(key).value = JSON.stringify({ ...rec, at: Date.now() - 61 * 1000 });
+  assert.equal((await exchange(ticket)).status, 400, "期限切れ");
+  assert.equal((await exchange("A".repeat(43))).status, 400, "作り物");
+  assert.equal((await exchange("")).status, 400);
+  const ticket2 = await githubTicket();
+  assert.equal((await exchange(ticket2, { origin: "https://evil.example" })).status, 403, "よそのページから");
+  assert.equal((await exchange(ticket2)).status, 200, "断ったときは引換券を使っていない");
+});
+
+// ===== GitHub でログインした人のセッション =====
+test("GitHub のセッション：何もしないまま8時間・ログインから24時間で切れ，KV からも消す", async () => {
+  const idle = await loginAsGithub("idle-user", 1, { created: Date.now() - 9 * 3600e3, seen: Date.now() - (8 * 3600e3 + 1000) });
+  const res = await call("/auth/me", { token: idle });
+  assert.equal(res.status, 401);
+  assert.equal([...env.ACCOUNTS.store.keys()].filter((k) => k.startsWith("gsess:idle-user:")).length, 0);
+  const old = await loginAsGithub("old-user", 2, { created: Date.now() - 24 * 3600e3 - 1000, seen: Date.now() - 1000 });
+  assert.equal((await call(ghPath("commits"), { token: old })).status, 401);
+  const fresh = await loginAsGithub("fresh-user", 3, { created: Date.now() - 23 * 3600e3, seen: Date.now() - 7 * 3600e3 });
+  assert.equal((await call("/auth/me", { token: fresh })).status, 200);
+  // 使ったら期限を延ばす（残りは24時間までの分）
+  const key = [...env.ACCOUNTS.store.keys()].find((k) => k.startsWith("gsess:fresh-user:"));
+  assert.ok(env.ACCOUNTS.putOptions.get(key).expirationTtl <= 3600);
+});
+
+test("GitHub のセッション：ログアウトすると KV から消え，もう使えない．記録に残る", async () => {
+  const token = await loginAsGithub("Octo-Cat", 101);
+  assert.equal((await call("/auth/me", { token })).status, 200);
+  assert.equal((await call("/auth/logout", { token, method: "POST", body: {} })).status, 200);
+  assert.equal([...env.ACCOUNTS.store.keys()].filter((k) => k.startsWith("gsess:")).length, 0);
+  assert.equal((await call("/auth/me", { token })).status, 401);
+  const log = [...env.ACCOUNTS.store].filter(([k]) => k.startsWith("log:")).map(([, v]) => v.metadata);
+  assert.ok(log.some((m) => m.action === "logout" && m.who === "github:octo-cat"));
+});
+
+test("GitHub のセッション：お問い合わせ・アカウント・操作の記録・パスワードの変更は使えない", async () => {
+  const token = await loginAsGithub("Octo-Cat", 101);
+  await loginAs("writer", "editor");
+  for (const [method, path, body] of [
+    ["GET", "/messages"],
+    ["GET", "/accounts"],
+    ["POST", "/accounts", { id: "new-user", name: "新人", role: "admin" }],
+    ["PATCH", "/accounts/writer", { role: "admin" }],
+    ["DELETE", "/accounts/writer"],
+    ["GET", "/log"],
+    ["POST", "/auth/password", { current: "x", next: "y" }],
+  ]) {
+    const res = await call(path, { token, method, body });
+    assert.equal(res.status, 403, `${method} ${path}`);
+  }
+  assert.ok(env.ACCOUNTS.store.has("user:writer"));
+  assert.ok(!env.ACCOUNTS.store.has("user:new-user"));
+});
+
+test("GitHub の合言葉そのもの（gho_・ghu_・github_pat_）や形のおかしい合言葉は，どこでも受け付けず，GitHub にも送らない", async () => {
+  env.ACCOUNTS = fakeKV();
+  env.GITHUB_CLIENT_ID = "Iv23liRaw";
+  env.GITHUB_TOKEN = "github_pat_fortest";
+  env.CF_ACCOUNT_ID = "a".repeat(32);
+  env.CF_API_TOKEN = "cf-token";
+  const calls = fakeGithub(() => undefined);
+  for (const raw of ["gho_abcdefghijklmnopqrstuvwxyz0123456789", "ghu_abcdefghijklmnopqrstuvwxyz0123456789", "github_pat_11AAAAAAA0abcdef", "sg_octo-cat.short", "sg_Octo-Cat." + "B".repeat(43), "sl_../x." + "A".repeat(43)]) {
+    for (const [method, path] of [["GET", ghPath("commits")], ["GET", "/stats?days=7"], ["GET", "/auth/me"], ["GET", "/messages"], ["GET", "/accounts"]]) {
+      const res = await call(path, { token: raw, method });
+      assert.equal(res.status, 401, `${raw} ${path}`);
+    }
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("GitHub のセッションでも /gh は決めた操作だけを通す（ほかのブランチ・強制上書き・.github と auth-worker の書き換えは断る）", async () => {
+  const token = await loginAsGithub("Octo-Cat", 101);
+  env.GITHUB_TOKEN = "github_pat_fortest";
+  const sent = [];
+  fakeGithub((req) => {
+    if (!req.url.startsWith(REPO_API)) return undefined;
+    sent.push({ method: req.method, url: req.url, body: req.body ? JSON.parse(req.body) : null });
+    return { sha: "b".repeat(40) };
+  });
+  const refused = [
+    ["DELETE", ghPath("contents/docs/index.html")],
+    ["PUT", ghPath("contents/docs/index.html"), { content: "" }],
+    ["GET", ghPath("git/ref/heads/other")],
+    ["PATCH", ghPath("git/refs/heads/other"), { sha: "a".repeat(40) }],
+    ["POST", ghPath("git/trees"), { base_tree: "x", tree: [{ path: ".github/workflows/x.yml", mode: "100644", type: "blob", sha: "a" }] }],
+    ["POST", ghPath("git/trees"), { base_tree: "x", tree: [{ path: "auth-worker/worker.js", mode: "100644", type: "blob", sha: "a" }] }],
+    ["POST", ghPath("git/trees"), { base_tree: "x", tree: [{ path: "docs/run.sh", mode: "100755", type: "blob", sha: "a" }] }],
+    ["GET", "/gh/repos/someone/else/contents/x"],
+    ["GET", ghPath("collaborators")],
+    ["DELETE", ghPath("git/refs/heads/main")],
+  ];
+  for (const [method, path, body] of refused) {
+    const res = await call(path, { token, method, body });
+    assert.equal(res.status, 403, `${method} ${path}`);
+  }
+  assert.equal(sent.length, 0);
+  // main の更新は，送られた force に関係なく強制しない
+  const ok = await call(ghPath("git/refs/heads/main"), { token, method: "PATCH", body: { sha: "a".repeat(40), force: true } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(sent[0].body, { sha: "a".repeat(40), force: false });
+});
+
+test("GitHub のセッションの保存：作者は GitHub のユーザー名と noreply のメールアドレスにし，記録に残す", async () => {
+  const token = await loginAsGithub("Octo-Cat", 101, { name: "オクト" });
+  env.GITHUB_TOKEN = "github_pat_fortest";
+  const sent = [];
+  fakeGithub((req) => {
+    if (!req.url.startsWith(REPO_API)) return undefined;
+    sent.push(JSON.parse(req.body));
+    return { sha: "c".repeat(40) };
+  });
+  const res = await call(ghPath("git/commits"), {
+    token,
+    method: "POST",
+    body: { message: "update:テスト（編集画面から．octo-cat）\n\n本文", tree: "t".repeat(40), parents: ["p".repeat(40), "q".repeat(40)], author: { name: "なりすまし", email: "x@example.com" } },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(sent[0].author.name, "Octo-Cat");
+  assert.equal(sent[0].author.email, "101+Octo-Cat@users.noreply.github.com");
+  assert.deepEqual(sent[0].parents, ["p".repeat(40)]);
+  const log = [...env.ACCOUNTS.store].filter(([k]) => k.startsWith("log:")).map(([, v]) => v.metadata);
+  assert.ok(log.some((m) => m.action === "save" && m.who === "github:octo-cat" && m.detail === "update:テスト（編集画面から．octo-cat）"));
+
+  // ID とパスワードの人は，これまでどおり表示名
+  const pw = await loginAs("writer", "editor");
+  await call(ghPath("git/commits"), { token: pw, method: "POST", body: { message: "m", tree: "t", parents: [] } });
+  assert.deepEqual({ name: sent[1].author.name, email: sent[1].author.email }, { name: "writer さん", email: "writer@users.shigei-lab.invalid" });
+});
+
+test("GitHub のセッションでもアクセス数（/stats）は見られる", async () => {
+  const token = await loginAsGithub("Octo-Cat", 101);
+  const res = await call("/stats?days=7", { token });
+  assert.equal(res.status, 501, "ログインは通る（アクセス数の設定がまだなので 501）");
 });

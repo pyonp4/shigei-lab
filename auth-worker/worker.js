@@ -1,23 +1,32 @@
-// 研究室サイトの編集画面（docs/admin/）の「GitHubでログイン」を仲立ちする Cloudflare Worker
+// 研究室サイトの編集画面（docs/admin/）のログインと，GitHub への読み書きを仲立ちする Cloudflare Worker
 //
-// GitHub のログインでは，最後に「秘密の鍵（Client secret）」を使って合言葉（アクセストークン）を受け取る必要がある．
-// 秘密の鍵はサイト（誰でも見られる）に置けないので，この Worker が預かって代わりに受け取る．
+// 編集画面（ブラウザ）には GitHub の鍵やトークンを渡さない．GitHub への読み書きは，すべてこの Worker が
+// 「研究室の GitHub の鍵」で代わりに行う（/gh/…）．編集画面が持つのは，この Worker のログインの合言葉（セッション）だけ．
 //
-//   /login?return=<編集画面のURL>  … GitHub のログイン画面へ送る
-//   /callback                       … GitHub から戻ってきたら合言葉を受け取り，編集画面へ返す（URL の # の後ろに付ける）
+// ログインの方法は2つ．どちらも，合言葉は sessionStorage に置き，Authorization ヘッダーで送る（Cookie は使わない）
+//   ・ログインIDとパスワード … /auth/login で合言葉（sl_…）を受け取る
+//   ・GitHubでログイン      … GitHub App でログインし，この Worker が GitHub の合言葉を確かめてすぐ捨て，代わりに合言葉（sg_…）を作る
 //
-// Cloudflare の設定（Settings → Variables and Secrets）に次の3つを入れる
-//   GITHUB_CLIENT_ID      … GitHub の OAuth App の Client ID
-//   GITHUB_CLIENT_SECRET  … GitHub の OAuth App の Client secret（種類は Secret にする）
-//   ALLOWED_RETURN        … 戻ってよい編集画面の場所（カンマ区切り）
-//                            例：https://pyonp4.github.io/shigei-lab/admin/,http://localhost:8765/admin/
+//   /login?return=<編集画面のURL>  … GitHub のログイン画面へ送る（state と PKCE を使う．戻り先は ALLOWED_RETURN の中だけ）
+//   /callback                       … GitHub から戻ってきたら，その人がリポジトリに書き込めるか確かめ，GitHub の合言葉は捨てる．
+//                                     編集画面へは，1回だけ・60秒だけ使える引換券（#ghcode=…）を付けて戻す
+//   /auth/github                    … 編集画面が引換券を送ると，ログインの合言葉（sg_…）を返す
+//
+// Cloudflare の設定（Settings → Variables and Secrets）に次を入れる（手順は auth-worker/README.md）
+//   GITHUB_CLIENT_ID        … GitHub App の Client ID（種類は Text か Secret）
+//   GITHUB_CLIENT_SECRET    … GitHub App の Client secret（種類は Secret にする）
+//   GITHUB_APP_PRIVATE_KEY  … GitHub App の秘密鍵（.pem の中身をそのまま．種類は Secret にする）
+//                              入っていないときは，これまでどおり GITHUB_TOKEN（PAT）で読み書きする
+//   GITHUB_APP_ID           … （なくてもよい）GitHub App の App ID．入れないときは GITHUB_CLIENT_ID を使う
+//   ALLOWED_RETURN          … 戻ってよい編集画面の場所（カンマ区切り）
+//                              例：https://pyonp4.github.io/shigei-lab/admin/,http://localhost:8765/admin/
 //
 // アクセス数（Cloudflare Web Analytics）を編集画面に出すときは，さらに次を入れる
 //   CF_ACCOUNT_ID   … Cloudflare のアカウント ID（32文字）
 //   CF_API_TOKEN    … 「Account Analytics：Read」だけを許した API トークン（種類は Secret にする）
 //   CF_SITE_TAG     … （なくてもよい）Web Analytics のサイトの Site tag．ないときは SITE_HOST で絞り込む
 //   SITE_HOST       … （なくてもよい）サイトのホスト名．入れないときは pyonp4.github.io
-//   GITHUB_REPO     … （なくてもよい）編集できる人を確かめるリポジトリ．入れないときは pyonp4/shigei-lab
+//   GITHUB_REPO     … （なくてもよい）読み書きするリポジトリ．入れないときは pyonp4/shigei-lab
 //
 //   /stats?days=30  … アクセス数を返す．リポジトリに保存できる人（編集画面にログインした人）だけが見られる
 //
@@ -40,8 +49,6 @@
 //   CONTACT_SEND   … 同じ送信元から，ロボット対策に通った送信を 1分に1回まで（Rate Limiting）
 //   CONTACT_QUOTA  … サイト全体の 1日の受付件数を数える（Durable Object，下の ContactQuota）
 //   CONTACT_DAILY_LIMIT … （なくてもよい）1日に受け付ける件数．入れないときは 100．日付は UTC（日本時間の9時に切り替わる）
-
-const STATE_COOKIE = "shigei_lab_login";
 
 export default {
   async fetch(request, env) {
@@ -68,29 +75,68 @@ const allowedReturns = (env) =>
 // 戻り先が許可した編集画面の中かどうか
 const isAllowedReturn = (env, ret) => allowedReturns(env).some((base) => ret === base || ret.startsWith(base));
 
-const page = (message, status = 400) =>
+// 文字を HTML に入れてよい形にする
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const page = (message, status = 400, back = "") =>
   new Response(
-    `<!doctype html><meta charset="utf-8"><title>ログイン</title><p style="font-family:sans-serif">${message}</p>`,
-    { status, headers: { "content-type": "text/html; charset=utf-8" } }
+    `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>ログイン</title><div style="font-family:sans-serif;max-width:40em;margin:3em auto;line-height:1.8"><p>${escapeHtml(message)}</p>${
+      back ? `<p><a href="${escapeHtml(back)}">編集画面に戻る</a></p>` : ""
+    }</div>`,
+    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } }
   );
 
-function login(url, env) {
+// ===== GitHubでログイン =====
+// GitHub App（または切り替え前の OAuth App）のユーザー認可を使う．どちらも同じ GitHub の画面・同じやりとりで動くので，
+// 切り替えは Cloudflare の GITHUB_CLIENT_ID・GITHUB_CLIENT_SECRET を入れ替えるだけでよい
+//   1. /login：state（偽のログインの戻りを見分ける乱数）と PKCE の code_verifier を作り，Cookie（/callback にだけ送られる，10分）に置く
+//   2. /callback：state を比べ，code と code_verifier で GitHub の合言葉を受け取る．その人と，リポジトリに書き込めるか（push）を確かめ，
+//      GitHub の合言葉はすぐに無効にして捨てる（保存しない・返さない）
+//   3. 1回だけ・60秒だけ使える引換券を作り，編集画面の URL の # の後ろ（#ghcode=…）に付けて戻す．合言葉そのものは URL に載せない
+//   4. 編集画面は引換券を /auth/github に送り，この Worker の合言葉（sg_…）を受け取る
+// リポジトリに書き込めるかは，ログインのときだけ確かめる．共同編集者（Collaborators）から外した人も，ログイン中の合言葉は
+// 最長24時間（何もしなければ8時間）使える．すぐに止めたいときは README の「困ったとき」を参照
+const STATE_COOKIE = "shigei_lab_login";
+const GH_CODE_TTL = 60; // 引換券の期限（秒）．KV の期限の最短も60秒
+
+async function pkceChallenge(verifier) {
+  return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(verifier))));
+}
+
+async function login(url, env) {
   const ret = url.searchParams.get("return") || "";
   if (!isAllowedReturn(env, ret)) return page("戻り先の編集画面が許可されていません．");
-  const state = crypto.randomUUID();
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || !env.ACCOUNTS) {
+    return page("GitHub でのログインの準備がまだです．ログインIDとパスワードでログインしてください．", 501, ret);
+  }
+  const state = b64url(randomBytes(32));
+  const verifier = b64url(randomBytes(32));
   const authorize = new URL("https://github.com/login/oauth/authorize");
   authorize.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
   authorize.searchParams.set("redirect_uri", `${url.origin}/callback`);
-  authorize.searchParams.set("scope", "public_repo");
   authorize.searchParams.set("state", state);
+  authorize.searchParams.set("code_challenge", await pkceChallenge(verifier));
+  authorize.searchParams.set("code_challenge_method", "S256");
   authorize.searchParams.set("allow_signup", "false");
-  // 本人がログインを始めたことを確かめるため，state と戻り先を10分だけ覚えておく
-  const cookie = `${STATE_COOKIE}=${encodeURIComponent(JSON.stringify({ state, ret }))}; Path=/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax`;
-  return new Response(null, { status: 302, headers: { location: authorize.toString(), "set-cookie": cookie } });
+  // 本人がログインを始めたことを確かめるため，state・PKCE の code_verifier・戻り先を10分だけ覚えておく
+  const cookie = `${STATE_COOKIE}=${encodeURIComponent(JSON.stringify({ state, verifier, ret }))}; Path=/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax`;
+  return new Response(null, { status: 302, headers: { location: authorize.toString(), "set-cookie": cookie, "cache-control": "no-store" } });
 }
+
+const ghHeaders = (token) => ({
+  accept: "application/vnd.github+json",
+  authorization: `Bearer ${token}`,
+  "user-agent": "shigei-lab-admin",
+  "x-github-api-version": "2022-11-28",
+});
 
 async function callback(request, url, env) {
   const clear = `${STATE_COOKIE}=; Path=/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+  const fail = (message, back = "") => {
+    const res = page(message, 400, back);
+    res.headers.set("set-cookie", clear);
+    return res;
+  };
   let saved = null;
   const raw = (request.headers.get("cookie") || "")
     .split(";")
@@ -102,29 +148,96 @@ async function callback(request, url, env) {
     saved = null;
   }
   const code = url.searchParams.get("code");
-  if (!saved || !code || url.searchParams.get("state") !== saved.state || !isAllowedReturn(env, saved.ret)) {
-    return page("ログインをやり直してください（時間が経ちすぎたか，別の画面から始まりました）．");
+  const state = url.searchParams.get("state") || "";
+  if (
+    !saved ||
+    typeof saved.state !== "string" ||
+    typeof saved.verifier !== "string" ||
+    typeof saved.ret !== "string" ||
+    !sameText(state, saved.state) ||
+    !isAllowedReturn(env, saved.ret)
+  ) {
+    return fail("ログインをやり直してください（時間が経ちすぎたか，別の画面から始まりました）．");
+  }
+  const back = saved.ret.split("#")[0];
+  if (url.searchParams.get("error")) return fail("GitHub でのログインが取り消されました．", back);
+  if (!code) return fail("ログインをやり直してください（時間が経ちすぎたか，別の画面から始まりました）．", back);
+  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || !env.ACCOUNTS) return fail("GitHub でのログインの準備がまだです．", back);
+
+  let token = "";
+  try {
+    const res = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json", "user-agent": "shigei-lab-admin" },
+      body: JSON.stringify({
+        client_id: env.GITHUB_CLIENT_ID,
+        client_secret: env.GITHUB_CLIENT_SECRET,
+        code,
+        code_verifier: saved.verifier,
+        redirect_uri: `${url.origin}/callback`,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    token = typeof data.access_token === "string" ? data.access_token : "";
+  } catch {
+    token = "";
+  }
+  if (!token) return fail("GitHub から合言葉を受け取れませんでした．もう一度ログインしてください．", back);
+
+  // その人と，研究室のリポジトリに書き込めるかを確かめる．終わったら GitHub の合言葉は無効にして捨てる
+  let gh = null;
+  let canPush = false;
+  try {
+    const [u, r] = await Promise.all([
+      fetch("https://api.github.com/user", { headers: ghHeaders(token) }),
+      fetch(`https://api.github.com/repos/${repoOf(env)}`, { headers: ghHeaders(token) }),
+    ]);
+    const user = u.ok ? await u.json().catch(() => null) : null;
+    const repo = r.ok ? await r.json().catch(() => null) : null;
+    if (user && typeof user.login === "string" && GH_LOGIN.test(user.login.toLowerCase()) && Number.isInteger(user.id)) {
+      gh = { login: user.login, id: user.id, name: typeof user.name === "string" ? user.name : "" };
+    }
+    canPush = repo?.permissions?.push === true;
+  } catch {
+    gh = null;
+  }
+  await revokeGithubToken(env, token);
+  token = "";
+  if (!gh) return fail("GitHub のアカウントを確かめられませんでした．もう一度ログインしてください．", back);
+  if (!canPush) {
+    await writeLog(env, githubLogName(gh.login), "login_fail", "リポジトリに書き込む権限がない");
+    return fail(
+      `${gh.login} さんは，研究室のリポジトリ（${repoOf(env)}）に書き込む権限がないか，GitHub App がこのリポジトリにインストールされていません．リポジトリの共同編集者（Collaborators）に入っているか確かめるか，ログインIDとパスワードでログインしてください．`,
+      back
+    );
   }
 
-  const res = await fetch("https://github.com/login/oauth/access_token", {
-    method: "POST",
-    headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify({
-      client_id: env.GITHUB_CLIENT_ID,
-      client_secret: env.GITHUB_CLIENT_SECRET,
-      code,
-      redirect_uri: `${url.origin}/callback`,
-    }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!data.access_token) return page("GitHub から合言葉を受け取れませんでした．もう一度ログインしてください．");
-
-  // 合言葉は URL の # の後ろに付けて返す（# の後ろはサーバーに送られない）
-  const back = `${saved.ret.split("#")[0]}#token=${encodeURIComponent(data.access_token)}`;
+  // 引換券を作る．KV には引換券のハッシュだけを置き，1回使ったら消す
+  const ticket = b64url(randomBytes(32));
+  await env.ACCOUNTS.put(`ghcode:${await sha256(ticket)}`, JSON.stringify({ ...gh, at: Date.now() }), { expirationTtl: GH_CODE_TTL });
   return new Response(null, {
     status: 302,
-    headers: { location: back, "set-cookie": clear, "cache-control": "no-store", "referrer-policy": "no-referrer" },
+    headers: { location: `${back}#ghcode=${ticket}`, "set-cookie": clear, "cache-control": "no-store", "referrer-policy": "no-referrer" },
   });
+}
+
+// GitHub の合言葉を，GitHub 側でも使えないようにする（うまくいかなくても，この Worker は合言葉を持たない）
+async function revokeGithubToken(env, token) {
+  try {
+    await fetch(`https://api.github.com/applications/${encodeURIComponent(env.GITHUB_CLIENT_ID)}/token`, {
+      method: "DELETE",
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Basic ${btoa(`${env.GITHUB_CLIENT_ID}:${env.GITHUB_CLIENT_SECRET}`)}`,
+        "content-type": "application/json",
+        "user-agent": "shigei-lab-admin",
+        "x-github-api-version": "2022-11-28",
+      },
+      body: JSON.stringify({ access_token: token }),
+    });
+  } catch {
+    /* 何もしない */
+  }
 }
 
 // ===== アクセス数 =====
@@ -156,28 +269,6 @@ const json = (request, env, data, status = 200) =>
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...corsHeaders(request, env) },
   });
 
-// 編集画面の合言葉で，リポジトリに保存できる人か確かめる（5分間は覚えておく）
-const allowedTokens = new Map();
-async function canEdit(token, env) {
-  const key = await sha256(token);
-  const hit = allowedTokens.get(key);
-  if (hit && hit > Date.now()) return true;
-  const repo = env.GITHUB_REPO || "pyonp4/shigei-lab";
-  const res = await fetch(`https://api.github.com/repos/${repo}`, {
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
-      "user-agent": "shigei-lab-admin",
-      "x-github-api-version": "2022-11-28",
-    },
-  });
-  if (!res.ok) return false;
-  const data = await res.json().catch(() => ({}));
-  if (!data.permissions?.push) return false;
-  allowedTokens.set(key, Date.now() + 5 * 60 * 1000);
-  if (allowedTokens.size > 200) allowedTokens.delete(allowedTokens.keys().next().value);
-  return true;
-}
 async function sha256(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -623,21 +714,24 @@ async function messages(request, url, env) {
 // ===== ID とパスワードのログイン =====
 //
 // Cloudflare の KV（保管庫）をもう1つ作り，この Worker に次の名前でつなぐ（Bindings）
-//   ACCOUNTS        … アカウント・ログイン中の合言葉（セッション）・操作の記録を入れておく KV
+//   ACCOUNTS        … アカウント・ログイン中の合言葉（セッション）・GitHub ログインの引換券・操作の記録を入れておく KV
 // Settings → Variables and Secrets に次を入れる
-//   GITHUB_TOKEN          … 研究室用の GitHub の鍵（Fine-grained personal access token．種類は Secret にする）
-//   GITHUB_TOKEN_EXPIRES  … （なくてもよい）その鍵の期限（例：2027-12-24）．近づくとダッシュボードに出る
+//   GITHUB_TOKEN          … （GitHub App に切り替える前だけ）研究室用の GitHub の鍵（Fine-grained personal access token．種類は Secret）
+//                            GITHUB_APP_PRIVATE_KEY が入っているときは使わない
+//   GITHUB_TOKEN_EXPIRES  … （なくてもよい）その鍵の期限（例：2027-12-24）．PAT を使っている間だけ，近づくとダッシュボードに出る
 //   SETUP_CODE            … 最初の管理者を作るときだけ使う合言葉（種類は Secret にする．作ったら消してよい）
 //   PBKDF2_ITER           … （なくてもよい）パスワードを混ぜる回数．入れないときは 100000
 //
 //   /auth/login      … ID とパスワードを確かめ，合言葉（sl_…）を返す
-//   /auth/logout     … 合言葉を消す
-//   /auth/me         … ログインしている人
+//   /auth/github     … GitHub でログインした人の引換券を，合言葉（sg_…）に替える
+//   /auth/logout     … 合言葉を消す（sl_…・sg_… のどちらも）
+//   /auth/me         … ログインしている人と，研究室の GitHub の鍵の種類（GitHub App か PAT か）
 //   /auth/password   … 自分のパスワードを変える
 //   /auth/setup      … 最初の管理者を作る（管理者が1人もいないときだけ）
 //   /accounts        … アカウントの一覧・追加・変更・削除（管理者だけ）
 //   /log             … 操作の記録（管理者だけ）
-//   /gh/repos/…      … GitHub への読み書きを，研究室用の鍵で代わりに行う（決めた操作だけ）
+//   /gh/repos/…      … GitHub への読み書きを，研究室の GitHub の鍵（GitHub App か PAT）で代わりに行う（決めた操作だけ．
+//                       ID とパスワードの人も，GitHub でログインした人も同じ）
 
 const HOUR = 60 * 60 * 1000;
 const SESSION_IDLE = 8 * HOUR; // 何もしないまま8時間で切れる
@@ -730,24 +824,48 @@ const adminCount = async (env) => (await listUsers(env)).filter((u) => u.role ==
 const nameProblem = (name) => (!name || name.length > 40 ? "表示名は1〜40文字で入れてください" : "");
 
 // ===== セッション（ログイン中の合言葉） =====
-// 合言葉は sl_<ID>.<乱数>．KV には合言葉そのものではなく，そのハッシュを鍵として置く
+// ID とパスワードのとき：sl_<ID>.<乱数>，KV の鍵は sess:<ID>:<ハッシュ>
+// GitHub のとき       ：sg_<GitHub のユーザー名（小文字）>.<乱数>，KV の鍵は gsess:<ユーザー名>:<ハッシュ>
+// KV には合言葉そのものではなく，そのハッシュを鍵として置く．どちらも何もしないまま8時間，ログインから最長24時間で切れる
+const GH_LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,38})$/;
+const SESSION_TOKEN = /^(sl|sg)_([a-z0-9_-]{1,39})\.[A-Za-z0-9_-]{43}$/;
 const sessionKey = async (id, token) => `sess:${id}:${await sha256(token)}`;
+const githubSessionKey = async (login, token) => `gsess:${login}:${await sha256(token)}`;
+// 操作の記録に残す名前（GitHub でログインした人は，ID とパスワードの人と見分けられるようにする）
+const githubLogName = (login) => `github:${String(login).toLowerCase()}`;
+const logName = (s) => (s.via === "github" ? githubLogName(s.user.id) : s.user.id);
+
 async function newSession(env, id) {
   const token = `sl_${id}.${b64url(randomBytes(32))}`;
   const now = Date.now();
   await env.ACCOUNTS.put(await sessionKey(id, token), JSON.stringify({ created: now, seen: now }), { expirationTtl: SESSION_IDLE / 1000 });
   return token;
 }
+// GitHub でログインした人のセッション．GitHub の合言葉は持たず，名前と番号だけを覚える
+async function newGithubSession(env, gh) {
+  const login = gh.login.toLowerCase();
+  const token = `sg_${login}.${b64url(randomBytes(32))}`;
+  const now = Date.now();
+  const record = { created: now, seen: now, login: gh.login, id: gh.id, name: String(gh.name || "").slice(0, 40) };
+  await env.ACCOUNTS.put(await githubSessionKey(login, token), JSON.stringify(record), { expirationTtl: SESSION_IDLE / 1000 });
+  return token;
+}
+// GitHub でログインした人は，いつも「編集者」（お問い合わせ・アカウント・操作の記録は使えない）
+const githubUser = (s) => ({ id: s.login.toLowerCase(), name: s.name || s.login, role: "editor", inbox: false, mustChange: false, githubLogin: s.login, githubId: s.id });
+const publicGithubUser = (u) => ({ id: u.id, name: u.name, role: "editor", inbox: false, mustChange: false, github: u.githubLogin });
+
 async function readSession(request, env) {
   const token = bearer(request);
-  const m = token.match(/^sl_([a-z0-9_-]{3,32})\.[A-Za-z0-9_-]{43}$/);
+  const m = token.match(SESSION_TOKEN);
   if (!m) return null;
-  const key = await sessionKey(m[1], token);
+  const via = m[1] === "sg" ? "github" : "password";
+  if (via === "password" ? !ID_RULE.test(m[2]) : !GH_LOGIN.test(m[2])) return null;
+  const key = via === "github" ? await githubSessionKey(m[2], token) : await sessionKey(m[2], token);
   const raw = await env.ACCOUNTS.get(key);
   if (!raw) return null;
   const s = JSON.parse(raw);
   const now = Date.now();
-  const user = await getUser(env, m[1]);
+  const user = via === "github" ? (typeof s.login === "string" && Number.isInteger(s.id) ? githubUser(s) : null) : await getUser(env, m[2]);
   if (!user || now - s.created > SESSION_MAX || now - s.seen > SESSION_IDLE) {
     await env.ACCOUNTS.delete(key);
     return null;
@@ -758,7 +876,7 @@ async function readSession(request, env) {
     const ttl = Math.max(60, Math.floor(Math.min(SESSION_IDLE, SESSION_MAX - (now - s.created)) / 1000));
     await env.ACCOUNTS.put(key, JSON.stringify(s), { expirationTtl: ttl });
   }
-  return { user, key };
+  return { user, key, via };
 }
 async function deleteSessions(env, id) {
   let cursor;
@@ -770,28 +888,26 @@ async function deleteSessions(env, id) {
 }
 
 // 編集画面からのお願いが，ログインしている人のものか確かめる
-//   admin: 管理者だけ  sessionOnly: ID とパスワードでログインした人だけ  allowMustChange: 仮のパスワードのままでもよい
+//   admin: 管理者だけ  password: ID とパスワードでログインした人だけ  allowMustChange: 仮のパスワードのままでもよい
 //   inbox: お問い合わせを読める人だけ（管理者と「お問い合わせ担当」．ID とパスワードでログインした人に限る）
-// 切り替えの間は，GitHub でログインした人（リポジトリに保存できる人）も通す（inbox のときは通さない）
+// 受け付けるのは，この Worker の合言葉（sl_…・sg_…）だけ．GitHub の合言葉そのものは受け付けない
 const INBOX_ONLY = "お問い合わせは，管理者と「お問い合わせ担当」の人だけが読めます";
-async function authorize(request, env, { admin = false, sessionOnly = false, allowMustChange = false, inbox = false } = {}) {
+async function authorize(request, env, { admin = false, password = false, allowMustChange = false, inbox = false } = {}) {
   const token = bearer(request);
   if (!token) return json(request, env, { error: "login", message: "ログインしてください" }, 401);
-  if (inbox && !token.startsWith("sl_")) {
-    return json(request, env, { error: "forbidden", message: `${INBOX_ONLY}．ログインIDとパスワードでログインしてください` }, 403);
-  }
-  if (token.startsWith("sl_")) {
-    if (!env.ACCOUNTS) return json(request, env, { error: "not_configured", message: "ログインの準備（ACCOUNTS）がまだです" }, 501);
-    const s = await readSession(request, env);
-    if (!s) return json(request, env, { error: "login", message: "ログインの期限が切れました．もう一度ログインしてください" }, 401);
-    if (s.user.mustChange && !allowMustChange) return json(request, env, { error: "must_change", message: "先にパスワードを変えてください" }, 403);
-    if (admin && s.user.role !== "admin") return json(request, env, { error: "forbidden", message: "管理者だけが使えます" }, 403);
-    if (inbox && !canReadInbox(s.user)) return json(request, env, { error: "forbidden", message: INBOX_ONLY }, 403);
+  if (!SESSION_TOKEN.test(token)) return json(request, env, { error: "login", message: "ログインしてください（この合言葉は使えません）" }, 401);
+  if (!env.ACCOUNTS) return json(request, env, { error: "not_configured", message: "ログインの準備（ACCOUNTS）がまだです" }, 501);
+  const s = await readSession(request, env);
+  if (!s) return json(request, env, { error: "login", message: "ログインの期限が切れました．もう一度ログインしてください" }, 401);
+  if (s.via === "github") {
+    if (inbox) return json(request, env, { error: "forbidden", message: `${INBOX_ONLY}．ログインIDとパスワードでログインしてください` }, 403);
+    if (admin || password) return json(request, env, { error: "forbidden", message: "ログインIDとパスワードでログインした人だけが使えます" }, 403);
     return s;
   }
-  if (admin || sessionOnly || !env.GITHUB_CLIENT_ID) return json(request, env, { error: "login", message: "ログインIDとパスワードでログインしてください" }, 401);
-  if (!(await canEdit(token, env))) return json(request, env, { error: "forbidden", message: "この操作をする権限がありません" }, 403);
-  return { user: null };
+  if (s.user.mustChange && !allowMustChange) return json(request, env, { error: "must_change", message: "先にパスワードを変えてください" }, 403);
+  if (admin && s.user.role !== "admin") return json(request, env, { error: "forbidden", message: "管理者だけが使えます" }, 403);
+  if (inbox && !canReadInbox(s.user)) return json(request, env, { error: "forbidden", message: INBOX_ONLY }, 403);
+  return s;
 }
 
 async function readBody(request) {
@@ -825,7 +941,7 @@ async function writeLog(env, who, action, detail = "") {
   const key = `log:${String(9999999999999 - now).padStart(13, "0")}:${hex(randomBytes(4))}`;
   await env.ACCOUNTS.put(key, "", {
     expirationTtl: LOG_DAYS * 24 * 3600,
-    metadata: { at: new Date(now).toISOString(), who: String(who).slice(0, 40), action, detail: String(detail).slice(0, 120) },
+    metadata: { at: new Date(now).toISOString(), who: String(who).slice(0, 50), action, detail: String(detail).slice(0, 120) },
   });
 }
 
@@ -837,6 +953,7 @@ async function auth(request, url, env) {
   const path = url.pathname;
 
   if (path === "/auth/login" && request.method === "POST") return passwordLogin(request, env);
+  if (path === "/auth/github" && request.method === "POST") return githubExchange(request, env);
   if (path === "/auth/setup" && request.method === "GET") {
     return json(request, env, { needed: !!env.SETUP_CODE && (await adminCount(env)) === 0 });
   }
@@ -845,14 +962,21 @@ async function auth(request, url, env) {
     const s = await readSession(request, env);
     if (s) {
       await env.ACCOUNTS.delete(s.key);
-      await writeLog(env, s.user.id, "logout");
+      await writeLog(env, logName(s), "logout");
     }
     return json(request, env, { ok: true });
   }
   if (path === "/auth/me" && request.method === "GET") {
-    const who = await authorize(request, env, { sessionOnly: true, allowMustChange: true });
+    const who = await authorize(request, env, { allowMustChange: true });
     if (who instanceof Response) return who;
-    return json(request, env, { user: publicUser(who.user), githubTokenExpires: env.GITHUB_TOKEN_EXPIRES || null });
+    const githubKey = githubKeyKind(env);
+    return json(request, env, {
+      user: who.via === "github" ? publicGithubUser(who.user) : publicUser(who.user),
+      via: who.via,
+      // 研究室の GitHub の鍵：app（GitHub App）／ pat（PAT）／ none（まだない）．PAT の期限は PAT を使っているときだけ返す
+      githubKey,
+      githubTokenExpires: githubKey === "pat" ? env.GITHUB_TOKEN_EXPIRES || null : null,
+    });
   }
   if (path === "/auth/password" && request.method === "POST") return changePassword(request, env);
   return json(request, env, { error: "not_found", message: "見つかりません" }, 404);
@@ -888,6 +1012,29 @@ async function passwordLogin(request, env) {
   return json(request, env, { token, user: publicUser(user) });
 }
 
+// GitHub でログインした人が，引換券（#ghcode=…）をこの Worker の合言葉（sg_…）に引き換える．引換券は1回だけ・60秒だけ使える
+async function githubExchange(request, env) {
+  const body = await readBody(request);
+  const code = typeof body?.code === "string" ? body.code : "";
+  const again = () => json(request, env, { error: "ghcode", message: "GitHub でのログインをやり直してください（時間が経ちすぎたか，すでに使われました）" }, 400);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(code)) return again();
+  const key = `ghcode:${await sha256(code)}`;
+  const raw = await env.ACCOUNTS.get(key);
+  if (!raw) return again();
+  await env.ACCOUNTS.delete(key);
+  let gh;
+  try {
+    gh = JSON.parse(raw);
+  } catch {
+    return again();
+  }
+  if (!(Date.now() - gh.at <= GH_CODE_TTL * 1000) || typeof gh.login !== "string" || !Number.isInteger(gh.id)) return again();
+  const token = await newGithubSession(env, gh);
+  await writeLog(env, githubLogName(gh.login), "login", "GitHub でログイン");
+  const s = { created: Date.now(), login: gh.login, id: gh.id, name: gh.name };
+  return json(request, env, { token, user: publicGithubUser(githubUser(s)) });
+}
+
 async function setup(request, env) {
   if (!env.SETUP_CODE) return json(request, env, { error: "not_configured", message: "最初の設定は使えません（SETUP_CODE が入っていません）" }, 403);
   if (await tooManyFromIp(request, env)) return tooMany(request, env);
@@ -912,7 +1059,7 @@ async function setup(request, env) {
 }
 
 async function changePassword(request, env) {
-  const who = await authorize(request, env, { sessionOnly: true, allowMustChange: true });
+  const who = await authorize(request, env, { password: true, allowMustChange: true });
   if (who instanceof Response) return who;
   const body = await readBody(request);
   if (!body) return json(request, env, { error: "bad_request", message: "入力が読めませんでした" }, 400);
@@ -1036,6 +1183,108 @@ async function auditLog(request, url, env) {
   return json(request, env, { items: page.keys.map((k) => ({ id: k.name, ...(k.metadata || {}) })) });
 }
 
+// ===== 研究室の GitHub の鍵 =====
+// GitHub への読み書きに使う鍵は，次のどちらか（ブラウザには渡さない）
+//   app … GitHub App（GITHUB_APP_PRIVATE_KEY があるとき）．秘密鍵で署名した JWT から，このリポジトリだけ・決めた権限だけの
+//         合言葉（installation access token．1時間で切れる）をその都度もらい，切れる5分前までメモリに覚えておく
+//   pat … これまでの PAT（GITHUB_TOKEN）．GITHUB_APP_PRIVATE_KEY がないときだけ使う
+// GitHub App に頼む権限．編集画面の操作（ファイルを読む・main に保存する・最近の更新を見る・反映の状況を見る）に要るものだけ
+//   contents: write … ファイルの読み込み，blob・tree・commit の作成，main の更新，最近の更新（commits）
+//   actions: read   … サイトへの反映の状況（actions/runs）
+//   metadata: read  … GitHub App に必ず付く（リポジトリの基本の情報）
+const APP_PERMISSIONS = { contents: "write", actions: "read", metadata: "read" };
+const repoOf = (env) => env.GITHUB_REPO || "pyonp4/shigei-lab";
+const githubKeyKind = (env) => (env.GITHUB_APP_PRIVATE_KEY ? "app" : env.GITHUB_TOKEN ? "pat" : "none");
+
+class GithubKeyError extends Error {}
+
+// 秘密鍵（PEM）を WebCrypto が読める PKCS#8 の形（DER）にする．
+// GitHub からダウンロードした鍵は PKCS#1（BEGIN RSA PRIVATE KEY）なので，PKCS#8 の入れ物に包む．PKCS#8（BEGIN PRIVATE KEY）はそのまま使う
+// Cloudflare の画面に貼るときに，改行が「\n」の文字や空白に変わっていても読めるようにする
+function pemToPkcs8(pem) {
+  const text = String(pem || "")
+    .replace(/\\r/g, "")
+    .replace(/\\n/g, "\n")
+    .trim();
+  const m = text.match(/-----BEGIN ((?:RSA )?PRIVATE KEY)-----([\s\S]*?)-----END \1-----/);
+  if (!m) throw new GithubKeyError("GitHub App の秘密鍵（GITHUB_APP_PRIVATE_KEY）が読めません．ダウンロードした .pem ファイルの中身を，最初の行から最後の行まですべて貼ってください");
+  let der;
+  try {
+    der = Uint8Array.from(atob(m[2].replace(/[^A-Za-z0-9+/=]/g, "")), (c) => c.charCodeAt(0));
+  } catch {
+    throw new GithubKeyError("GitHub App の秘密鍵（GITHUB_APP_PRIVATE_KEY）が読めません．貼るときに一部が欠けていないか確かめてください");
+  }
+  if (m[1] === "PRIVATE KEY") return der;
+  // PrivateKeyInfo ::= SEQUENCE { version INTEGER 0, algorithm SEQUENCE { rsaEncryption, NULL }, privateKey OCTET STRING { PKCS#1 } }
+  const rsaAlgorithm = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+  return derItem(0x30, [0x02, 0x01, 0x00, ...rsaAlgorithm, ...derItem(0x04, der)]);
+}
+const derLength = (n) => (n < 0x80 ? [n] : n < 0x100 ? [0x81, n] : n < 0x10000 ? [0x82, n >> 8, n & 0xff] : [0x83, n >> 16, (n >> 8) & 0xff, n & 0xff]);
+const derItem = (tag, bytes) => Uint8Array.from([tag, ...derLength(bytes.length), ...bytes]);
+
+let appKeyCache = { pem: "", key: null };
+async function appSigningKey(pem) {
+  if (appKeyCache.pem === pem && appKeyCache.key) return appKeyCache.key;
+  let key;
+  try {
+    key = await crypto.subtle.importKey("pkcs8", pemToPkcs8(pem), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  } catch (e) {
+    if (e instanceof GithubKeyError) throw e;
+    throw new GithubKeyError("GitHub App の秘密鍵（GITHUB_APP_PRIVATE_KEY）が読めません．GitHub App の画面で作り直して入れ直してください");
+  }
+  appKeyCache = { pem, key };
+  return key;
+}
+
+// GitHub App として名乗る JWT（RS256．10分以内で切れる）
+async function appJwt(env) {
+  const raw = String(env.GITHUB_APP_ID || env.GITHUB_CLIENT_ID || "").trim();
+  if (!raw) throw new GithubKeyError("GitHub App の Client ID（GITHUB_CLIENT_ID）が入っていません");
+  const iss = /^\d+$/.test(raw) ? Number(raw) : raw;
+  const key = await appSigningKey(env.GITHUB_APP_PRIVATE_KEY);
+  const now = Math.floor(Date.now() / 1000);
+  const part = (o) => b64url(enc.encode(JSON.stringify(o)));
+  const data = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iat: now - 60, exp: now + 9 * 60, iss })}`;
+  const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(data)));
+  return `${data}.${b64url(signature)}`;
+}
+
+const appTokenCache = new Map(); // 「リポジトリ・名乗り・秘密鍵」→ { token, until }
+const APP_TOKEN_MARGIN = 5 * 60 * 1000; // 切れる5分前には新しくもらう
+async function appToken(env) {
+  const repo = repoOf(env);
+  const cacheKey = `${repo}|${env.GITHUB_APP_ID || env.GITHUB_CLIENT_ID}|${await sha256(String(env.GITHUB_APP_PRIVATE_KEY))}`;
+  const hit = appTokenCache.get(cacheKey);
+  if (hit && hit.until > Date.now()) return hit.token;
+  appTokenCache.delete(cacheKey);
+  const headers = ghHeaders(await appJwt(env));
+  const inst = await fetch(`https://api.github.com/repos/${repo}/installation`, { headers });
+  if (inst.status === 404) throw new GithubKeyError(`GitHub App が研究室のリポジトリ（${repo}）にインストールされていません．GitHub App の画面の「Install App」から，このリポジトリだけにインストールしてください`);
+  if (!inst.ok) throw new GithubKeyError(`GitHub App として GitHub に入れませんでした（${inst.status}）．GITHUB_CLIENT_ID（または GITHUB_APP_ID）と GITHUB_APP_PRIVATE_KEY が同じ GitHub App のものか確かめてください`);
+  const { id } = await inst.json();
+  const res = await fetch(`https://api.github.com/app/installations/${encodeURIComponent(id)}/access_tokens`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ repositories: [repo.split("/")[1]], permissions: APP_PERMISSIONS }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || typeof data.token !== "string") {
+    throw new GithubKeyError(`GitHub App の合言葉をもらえませんでした（${res.status}）．GitHub App の Permissions（Contents：Read and write，Actions：Read-only）を確かめ，変えたときはインストール先で承認してください`);
+  }
+  const expires = Date.parse(data.expires_at) || Date.now() + 60 * 60 * 1000;
+  appTokenCache.set(cacheKey, { token: data.token, until: expires - APP_TOKEN_MARGIN });
+  if (appTokenCache.size > 10) appTokenCache.delete(appTokenCache.keys().next().value);
+  return data.token;
+}
+
+// 今使う鍵．なければ空
+async function repoToken(env) {
+  const kind = githubKeyKind(env);
+  if (kind === "app") return appToken(env);
+  if (kind === "pat") return env.GITHUB_TOKEN;
+  return "";
+}
+
 // ===== /gh/…（GitHub への読み書きを代わりに行う） =====
 // 編集画面が使う操作だけを通す．リポジトリとブランチ（main）はここで決める
 const GH_RULES = [
@@ -1052,14 +1301,23 @@ const GH_RULES = [
 // 編集画面から書き換えてはいけない場所（自動の仕組みと，この Worker のコード）
 const PROTECTED_PATH = /^(\.github|auth-worker)(\/|$)/;
 
+// 保存したコミットの作者．ID とパスワードの人は表示名，GitHub でログインした人は GitHub のユーザー名と，GitHub がくれる公開用のメールアドレス
+const commitAuthor = (who) =>
+  who.via === "github"
+    ? { name: who.user.githubLogin, email: `${who.user.githubId}+${who.user.githubLogin}@users.noreply.github.com` }
+    : { name: who.user.name, email: `${who.user.id}@users.shigei-lab.invalid` };
+
 async function githubProxy(request, url, env) {
   if (request.method === "OPTIONS") return preflight(request, env);
   if (!originOk(request, env)) return json(request, env, { error: "origin", message: "この画面からは使えません" }, 403);
-  const who = await authorize(request, env, { sessionOnly: true });
+  const who = await authorize(request, env);
   if (who instanceof Response) return who;
-  if (!env.GITHUB_TOKEN) return json(request, env, { error: "not_configured", message: "GitHub に保存する鍵（GITHUB_TOKEN）がまだ入っていません" }, 501);
+  const kind = githubKeyKind(env);
+  if (kind === "none") {
+    return json(request, env, { error: "not_configured", message: "GitHub に保存する鍵（GITHUB_APP_PRIVATE_KEY か GITHUB_TOKEN）がまだ入っていません" }, 501);
+  }
 
-  const repo = env.GITHUB_REPO || "pyonp4/shigei-lab";
+  const repo = repoOf(env);
   const prefix = `/gh/repos/${repo}/`;
   const rest = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : "";
   const refused = () => json(request, env, { error: "not_allowed", message: "この操作は編集画面からはできません" }, 403);
@@ -1088,28 +1346,34 @@ async function githubProxy(request, url, env) {
         message,
         tree: String(data.tree || ""),
         parents: (Array.isArray(data.parents) ? data.parents : []).map(String).slice(0, 1),
-        author: { name: who.user.name, email: `${who.user.id}@users.shigei-lab.invalid`, date: new Date().toISOString() },
+        author: { ...commitAuthor(who), date: new Date().toISOString() },
       };
     }
     if (rest.startsWith("git/refs/")) data = { sha: String(data.sha || ""), force: false };
     body = JSON.stringify(data);
   }
 
+  let key;
+  try {
+    key = await repoToken(env);
+  } catch (e) {
+    if (!(e instanceof GithubKeyError)) throw e;
+    return json(request, env, { error: "github_key", message: e.message }, 502);
+  }
   const res = await fetch(`https://api.github.com/repos/${repo}/${rest}${url.search}`, {
     method: request.method,
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${env.GITHUB_TOKEN}`,
-      "user-agent": "shigei-lab-admin",
-      "x-github-api-version": "2022-11-28",
-      ...(body ? { "content-type": "application/json" } : {}),
-    },
+    headers: { ...ghHeaders(key), ...(body ? { "content-type": "application/json" } : {}) },
     body,
   });
   if (res.status === 401) {
-    return json(request, env, { error: "github_token", message: "研究室用の GitHub の鍵が切れているか間違っています．管理者に GITHUB_TOKEN を入れ直してもらってください" }, 502);
+    appTokenCache.clear(); // 次は新しくもらい直す
+    const message =
+      kind === "app"
+        ? "研究室の GitHub App の合言葉が使えませんでした．もう一度試しても直らないときは，管理者に GitHub App の設定を確かめてもらってください"
+        : "研究室用の GitHub の鍵が切れているか間違っています．管理者に GITHUB_TOKEN を入れ直してもらってください";
+    return json(request, env, { error: "github_token", message }, 502);
   }
-  if (res.ok && rest === "git/commits") await writeLog(env, who.user.id, "save", message.split("\n")[0]);
+  if (res.ok && rest === "git/commits") await writeLog(env, logName(who), "save", message.split("\n")[0]);
   return new Response(res.body, {
     status: res.status,
     headers: { "content-type": res.headers.get("content-type") || "application/json", "cache-control": "no-store", ...corsHeaders(request, env) },
