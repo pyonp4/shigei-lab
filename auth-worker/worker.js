@@ -75,6 +75,9 @@ const allowedReturns = (env) =>
 // 戻り先が許可した編集画面の中かどうか
 const isAllowedReturn = (env, ret) => allowedReturns(env).some((base) => ret === base || ret.startsWith(base));
 
+// Worker が返す HTML は，この短いお知らせだけ．スクリプトも外の読み込みも使わないので，CSP ですべて止める（#100）
+const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 // 文字を HTML に入れてよい形にする
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -83,7 +86,7 @@ const page = (message, status = 400, back = "") =>
     `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>ログイン</title><div style="font-family:sans-serif;max-width:40em;margin:3em auto;line-height:1.8"><p>${escapeHtml(message)}</p>${
       back ? `<p><a href="${escapeHtml(back)}">編集画面に戻る</a></p>` : ""
     }</div>`,
-    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } }
+    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff" } }
   );
 
 // ===== GitHubでログイン =====

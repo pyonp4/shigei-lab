@@ -172,6 +172,13 @@
   margin: 0;
 }
 
+/* 遅らせる時間（ミリ秒）は HTML の data-d="…" で指定する（Content Security Policy で style="…" を使わないため，ここで値ごとに決める） */
+.u216 [data-d="180"] { --d: 180; }
+.u216 [data-d="300"] { --d: 300; }
+.u216 [data-d="370"] { --d: 370; }
+.u216 [data-d="620"] { --d: 620; }
+.u216 [data-d="760"] { --d: 760; }
+
 .lx-js .u216 [data-s] {
   opacity: 0;
   transform: translateY(14px);
@@ -790,6 +797,10 @@
   container-type: size;
   background: #0a1f44;
 }
+
+/* 図のないパネルの背景（Content Security Policy で style="…" を使わないため，ここで決める） */
+.u389-p--nlp { --bg: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.06) 0 1px, transparent 1px 22px), linear-gradient(#4a5fb8, #2a3a85 55%, #0a1f44); }
+.u389-p--iot { --bg: radial-gradient(2px 2px at 30% 30%, #c7d6f2, transparent), radial-gradient(2px 2px at 65% 45%, #c7d6f2, transparent), radial-gradient(2px 2px at 45% 65%, #c7d6f2, transparent), linear-gradient(#2c6e9e, #1b4a73 55%, #0a1f44); }
 
 /* パネルごとの図 */
 .u389-p--surgery  { --fig-r: 1.75; }   /* research1：1120×640 */

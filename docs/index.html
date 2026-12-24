@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <!-- 読み込んでよい場所を決める（Content Security Policy．ページ内のスクリプトは使わない．決め方は README の「セキュリティ」） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-en="Shigei Lab | Kagoshima University">重井研究室 | 鹿児島大学 工学部</title>
   <meta name="description" content="鹿児島大学工学部 重井研究室の研究内容と雰囲気を紹介するサイトです．">
@@ -10,19 +12,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap">
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/lucian.css">
-  <script>document.documentElement.classList.add("lx-js"); // Lucian の登場アニメーション用（JavaScript が動くときだけ最初に隠す）</script>
-  <script>
-    // トップの写真を時間帯で切り替える（表示する前に決めて、写真が入れ替わって見えないようにする）
-    // 午前（5〜11時）は morning、昼（12〜16時）は day、夕方〜夜（17〜翌4時）は evening
-    (function () {
-      var h = new Date().getHours();
-      document.documentElement.dataset.heroTime = h >= 5 && h < 12 ? "morning" : h >= 12 && h < 17 ? "day" : "evening";
-    })();
-  </script>
-  <script>
-    // 保存した文字サイズを、表示する前に反映する（ちらつき防止）。まだ選んでいない人は「小」で表示する
-    var fs = "small"; try { fs = localStorage.getItem("fontSize") || "small"; } catch (e) {} if (fs === "small" || fs === "large") document.documentElement.dataset.fontSize = fs;
-  </script>
+  <script src="js/head.js"></script>
   <script src="js/lucian.js" defer></script>
   <script src="js/main.js" defer></script>
 </head>
@@ -82,17 +72,17 @@
          同じファイル名で上書きすれば差し替え可能。時間の区切りは <head> のスクリプトで変えられる
          元の紺色グラデーションのデザインに戻したいときは、class から「hero--photo」を消す -->
     <!-- Lucian UX/UI Prompt #216・#226 を使用（動きは css/lucian.css と js/lucian.js）
-         data-s を付けた要素が、style="--d:ミリ秒" だけ遅れて順に浮かび上がる -->
+         data-s を付けた要素が、data-d="ミリ秒" だけ遅れて順に浮かび上がる -->
     <section class="hero hero--photo ux u216 u226">
       <div class="u226-gd" aria-hidden="true"></div>
       <div class="u226-gl" aria-hidden="true"></div>
       <canvas class="u226-cv" aria-hidden="true"></canvas>
       <div class="u226-glow" aria-hidden="true"></div>
       <div class="container">
-        <span class="label" data-s style="--d:180" data-en="Kagoshima University, Faculty of Engineering">鹿児島大学 工学部</span>
-        <h1 data-en='<span class="u216-w"><span style="--d:300">Shigei</span></span> <span class="u216-w"><span style="--d:370">Lab</span></span>'><span class="u216-w"><span style="--d:300">重井</span></span><span class="u216-w"><span style="--d:370">研究室</span></span></h1>
-        <p class="u216-p" data-s style="--d:620" data-en="Our research applies AI, centred on soft computing and information networks.">ソフトコンピューティングと情報ネットワークを軸に，AIの応用研究を行っています．</p>
-        <div class="btn-row" data-s style="--d:760">
+        <span class="label" data-s data-d="180" data-en="Kagoshima University, Faculty of Engineering">鹿児島大学 工学部</span>
+        <h1 data-en='<span class="u216-w"><span data-d="300">Shigei</span></span> <span class="u216-w"><span data-d="370">Lab</span></span>'><span class="u216-w"><span data-d="300">重井</span></span><span class="u216-w"><span data-d="370">研究室</span></span></h1>
+        <p class="u216-p" data-s data-d="620" data-en="Our research applies AI, centred on soft computing and information networks.">ソフトコンピューティングと情報ネットワークを軸に，AIの応用研究を行っています．</p>
+        <div class="btn-row" data-s data-d="760">
           <!-- 押すと下の <dialog id="qr-dialog"> が開き，このサイトの QR コードを表示する（ページは移動しない） -->
           <button type="button" class="btn btn--light btn--qr" aria-haspopup="dialog" aria-controls="qr-dialog" data-en="View on your phone">スマホで見る</button>
           <a class="btn" href="research.html" data-en="Our research">研究を見る</a>
@@ -204,14 +194,14 @@
               <i data-en="Read more">詳しく見る</i>
             </span>
           </a>
-          <a class="u389-p" href="research.html#nlp" style="--bg:repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 1px,transparent 1px 22px),linear-gradient(#4a5fb8,#2a3a85 55%,#0a1f44)">
+          <a class="u389-p u389-p--nlp" href="research.html#nlp">
             <span class="u389-lb" data-en="Natural Language Processing">自然言語処理</span>
             <span class="u389-ds">
               <small data-en="Coming soon">準備中</small>
               <i data-en="See this area">分野を見る</i>
             </span>
           </a>
-          <a class="u389-p" href="research.html#iot" style="--bg:radial-gradient(2px 2px at 30% 30%,#c7d6f2,transparent),radial-gradient(2px 2px at 65% 45%,#c7d6f2,transparent),radial-gradient(2px 2px at 45% 65%,#c7d6f2,transparent),linear-gradient(#2c6e9e,#1b4a73 55%,#0a1f44)">
+          <a class="u389-p u389-p--iot" href="research.html#iot">
             <span class="u389-lb">IoT</span>
             <span class="u389-ds">
               <small data-en="Coming soon">準備中</small>

@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <!-- 読み込んでよい場所を決める（Content Security Policy．ページ内のスクリプトは使わない．決め方は README の「セキュリティ」） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- このニュースの詳細ページは news-detail.html?id=2026-11-04-news に移りました（中身は Pages CMS の「ラボニュース」で編集する）
        古いURL（QRコードや外部からのリンク）で開いた人を新しいページへ移すためだけに残している -->
@@ -9,7 +11,7 @@
   <link rel="canonical" href="news-detail.html?id=2026-11-04-news">
   <meta name="robots" content="noindex">
   <title>情報・生体工学PGのB3を対象に研究室紹介を行いました | ニュース | 重井研究室</title>
-  <script>location.replace("news-detail.html?id=2026-11-04-news" + location.hash);</script>
+  <script src="js/redirect.js"></script>
 </head>
 <body>
   <p><a href="news-detail.html?id=2026-11-04-news">情報・生体工学PGのB3を対象に研究室紹介を行いました</a>（ページが移動しました）</p>
