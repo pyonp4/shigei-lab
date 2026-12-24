@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <!-- 決めた場所としかつながらないようにする（悪いスクリプトが入っても，合言葉をよそへ送れないように） -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com https://shigei-lab-auth.shigei-pluto.workers.dev; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <!-- 決めた場所としかつながらないようにする（悪いスクリプトが入っても，合言葉をよそへ送れないように）
+       api.github.com は GitHub でログインするときに使う．raw.githubusercontent.com は，まだサイトに出ていない写真を切り抜くときに Cropper.js が読む
+       style-src の unsafe-inline は，見え方（iframe の srcdoc）の <style> と，画面を作るときの style 属性のため -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://shigei-lab-auth.shigei-pluto.workers.dev; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>編集画面｜重井研究室</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

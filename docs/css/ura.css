@@ -1,0 +1,633 @@
+/* 裏の重井研究室（ura.html）の見た目．Content Security Policy でページ内の <style> を使わないため，このファイルに分けた */
+:root {
+  --ura-bg: #05070d;
+  --ura-text: #e8eef7;
+  --ura-dim: #7f8ea6;
+  --ura-blue: #7db4ff;
+  --ura-mint: #a5f2d3;
+  --ura-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(60% 50% at 50% 45%, rgba(125, 180, 255, 0.08), transparent 70%),
+    linear-gradient(rgba(165, 242, 211, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(165, 242, 211, 0.04) 1px, transparent 1px),
+    var(--ura-bg);
+  background-size: auto, 26px 26px, 26px 26px, auto;
+  color: var(--ura-text);
+  font-family: "Noto Sans JP", sans-serif;
+}
+
+.ura__mark {
+  position: fixed;
+  top: 24px;
+  left: 28px;
+  margin: 0;
+  font-family: var(--ura-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.32em;
+  color: var(--ura-mint);
+}
+
+.ura__back {
+  position: fixed;
+  right: 28px;
+  bottom: 24px;
+  color: var(--ura-dim);
+  font-size: 0.78rem;
+  text-decoration: none;
+  letter-spacing: 0.08em;
+}
+
+.ura__back:hover {
+  color: var(--ura-text);
+}
+
+/* ---------- 1. 合言葉の画面 ---------- */
+.gate {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  transition: opacity 0.7s ease, filter 0.7s ease;
+}
+
+.gate.is-open {
+  opacity: 0;
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+.gate__box {
+  width: min(420px, 100%);
+  text-align: center;
+}
+
+.gate__kicker {
+  margin: 0 0 20px;
+  font-family: var(--ura-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.4em;
+  color: var(--ura-dim);
+}
+
+.gate__label {
+  display: block;
+  margin-bottom: 28px;
+  font-size: 1.05rem;
+  font-weight: 300;
+  letter-spacing: 0.12em;
+}
+
+.gate__input {
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(232, 238, 247, 0.25);
+  background: transparent;
+  color: var(--ura-text);
+  font-family: var(--ura-mono);
+  font-size: 1.1rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+  outline: none;
+  caret-color: var(--ura-mint);
+  transition: border-color 0.3s;
+}
+
+.gate__input:focus {
+  border-bottom-color: var(--ura-blue);
+}
+
+.gate.is-open .gate__input {
+  border-bottom-color: var(--ura-mint);
+}
+
+/* ---------- 2. アニメーション ---------- */
+.stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 56px 16px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.9s ease 0.3s;
+}
+
+.stage.is-on {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ビル：アニメーションが終わったら押せる */
+#st .bld {
+  pointer-events: none;
+}
+
+#st .bld__hit {
+  fill: transparent;
+}
+
+#st .is-ready .bld {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+#st .is-ready .bld:hover {
+  filter: url(#ura-glow);
+}
+
+/* ---------- 3. シューティングゲーム ---------- */
+.game {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+.game[hidden] {
+  display: none;
+}
+
+.game.is-on {
+  opacity: 1;
+}
+
+.game__cv {
+  display: block;
+  border: 1px solid rgba(165, 242, 211, 0.18);
+  box-shadow: 0 0 60px -20px rgba(125, 180, 255, 0.5);
+}
+
+.game__result {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background: rgba(5, 7, 13, 0.72);
+}
+
+.game__result[hidden] {
+  display: none;
+}
+
+.game__kicker,
+.game__label {
+  margin: 0;
+  font-family: var(--ura-mono);
+  letter-spacing: 0.4em;
+}
+
+.game__kicker {
+  margin-bottom: 28px;
+  font-size: 0.8rem;
+  color: var(--ura-mint);
+}
+
+.game__label {
+  font-size: 0.7rem;
+  color: var(--ura-dim);
+}
+
+.game__score {
+  margin: 8px 0 36px;
+  font-size: 3.4rem;
+  font-weight: 300;
+  letter-spacing: 0.1em;
+  text-shadow: 0 0 24px rgba(165, 242, 211, 0.5);
+}
+
+.game__back {
+  justify-self: center;
+  padding: 10px 40px;
+  border: 1px solid var(--ura-mint);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ura-mint);
+  font: inherit;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+}
+
+.game__back:hover,
+.game__back:focus-visible {
+  background: rgba(165, 242, 211, 0.12);
+  outline: none;
+}
+
+#st {
+  width: min(960px, 100%);
+  max-height: 100%;
+  overflow: visible;
+}
+
+#st .ln {
+  fill: none;
+  stroke: url(#ura-grad);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#st .ln--soft {
+  stroke: rgba(232, 238, 247, 0.35);
+}
+
+#st .win {
+  fill: rgba(165, 242, 211, 0);
+}
+
+#st .mono {
+  fill: var(--ura-text);
+  font-family: var(--ura-mono);
+  font-size: 7px;
+  letter-spacing: 0.25em;
+}
+
+#st .jp {
+  fill: var(--ura-dim);
+  font-size: 6.5px;
+  letter-spacing: 0.2em;
+}
+
+#st .node {
+  fill: var(--ura-bg);
+  stroke: url(#ura-grad);
+  stroke-width: 1;
+}
+
+#st .dot {
+  fill: var(--ura-mint);
+}
+
+#st .pulse {
+  fill: #fff;
+}
+
+#st .logo {
+  fill: var(--ura-text);
+  font-size: 17px;
+  font-weight: 300;
+  letter-spacing: 0.6em;
+}
+
+#st .tag {
+  fill: var(--ura-dim);
+  font-family: var(--ura-mono);
+  font-size: 6px;
+  letter-spacing: 0.5em;
+}
+
+/* ---------- 4. 一覧（レシピ・登山部） ---------- */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 56px 16px;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.sheet[hidden] {
+  display: none;
+}
+
+.sheet.is-on {
+  opacity: 1;
+}
+
+.sheet__box {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 40px 40px 32px;
+  border: 1px solid rgba(165, 242, 211, 0.18);
+  background: rgba(8, 12, 22, 0.82);
+  box-shadow: 0 0 80px -30px rgba(125, 180, 255, 0.55);
+  backdrop-filter: blur(6px);
+  transform: translateY(8px);
+  transition: transform 0.4s ease;
+}
+
+.sheet.is-on .sheet__box {
+  transform: none;
+}
+
+.sheet__kicker {
+  margin: 0 0 10px;
+  font-family: var(--ura-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.4em;
+  color: var(--ura-mint);
+}
+
+.sheet__title {
+  margin: 0 0 28px;
+  font-size: 1.5rem;
+  font-weight: 300;
+  letter-spacing: 0.12em;
+}
+
+.sheet__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 0 28px;
+  background: rgba(165, 242, 211, 0.15);
+  border: 1px solid rgba(165, 242, 211, 0.15);
+}
+
+.sheet__stats[hidden] {
+  display: none;
+}
+
+.sheet__stat {
+  padding: 14px 18px;
+  background: rgba(8, 12, 22, 0.95);
+}
+
+.sheet__stat dt {
+  margin-bottom: 4px;
+  font-size: 0.72rem;
+  letter-spacing: 0.15em;
+  color: var(--ura-dim);
+}
+
+.sheet__stat dd {
+  margin: 0;
+}
+
+.sheet__stat dd span {
+  font-family: var(--ura-mono);
+  font-size: 1.7rem;
+  color: var(--ura-text);
+  text-shadow: 0 0 18px rgba(165, 242, 211, 0.35);
+}
+
+.sheet__stat dd small {
+  margin-left: 6px;
+  font-size: 0.8rem;
+  color: var(--ura-dim);
+}
+
+.sheet__list {
+  list-style: none;
+  margin: 0 0 32px;
+  padding: 0;
+  border-top: 1px solid rgba(232, 238, 247, 0.1);
+}
+
+.sheet__item {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  width: 100%;
+  padding: 16px 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(232, 238, 247, 0.1);
+  background: none;
+  color: var(--ura-text);
+  font: inherit;
+  text-align: left;
+}
+
+button.sheet__item {
+  cursor: pointer;
+  transition: background 0.2s, padding 0.2s;
+}
+
+button.sheet__item:hover,
+button.sheet__item:focus-visible {
+  padding-left: 12px;
+  background: rgba(165, 242, 211, 0.06);
+  outline: none;
+}
+
+button.sheet__item::after {
+  content: "→";
+  margin-left: 4px;
+  color: var(--ura-mint);
+}
+
+.sheet__no {
+  font-family: var(--ura-mono);
+  font-size: 0.75rem;
+  color: var(--ura-mint);
+}
+
+.sheet__name {
+  flex: 1;
+  font-size: 1.02rem;
+  letter-spacing: 0.06em;
+}
+
+.sheet__meta {
+  font-size: 0.75rem;
+  color: var(--ura-dim);
+}
+
+.sheet__back,
+.aerial__back {
+  padding: 10px 36px;
+  border: 1px solid var(--ura-mint);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ura-mint);
+  font: inherit;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+}
+
+.sheet__back:hover,
+.aerial__back:hover {
+  background: rgba(165, 242, 211, 0.12);
+}
+
+/* ---------- 5. 山の3D航空写真 ---------- */
+.aerial {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  background: var(--ura-bg);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.aerial[hidden] {
+  display: none;
+}
+
+.aerial.is-on {
+  opacity: 1;
+}
+
+/* 地図ライブラリの CSS（.maplibregl-map の position: relative）に負けないよう，.aerial を付けて強くし，高さも明示する */
+.aerial .aerial__map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 写真の上下を暗くして，文字を読みやすくする */
+.aerial::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(5, 7, 13, 0.75), transparent 22%, transparent 80%, rgba(5, 7, 13, 0.6));
+  pointer-events: none;
+}
+
+.aerial__head {
+  position: absolute;
+  top: 28px;
+  left: 32px;
+  z-index: 1;
+}
+
+.aerial__kicker {
+  margin: 0 0 6px;
+  font-family: var(--ura-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.4em;
+  color: var(--ura-mint);
+}
+
+.aerial__name {
+  margin: 0;
+  font-size: 1.8rem;
+  font-weight: 300;
+  letter-spacing: 0.14em;
+}
+
+.aerial__msg {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  text-align: center;
+  color: var(--ura-dim);
+}
+
+.aerial__back {
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+  z-index: 1;
+  background: rgba(5, 7, 13, 0.6);
+}
+
+.aerial .maplibregl-ctrl-attrib {
+  background: rgba(5, 7, 13, 0.6);
+  color: var(--ura-dim);
+  font-size: 10px;
+}
+
+.aerial .maplibregl-ctrl-attrib a {
+  color: var(--ura-dim);
+}
+
+/* 山頂の光る点と，カーソルを当てたときの表示 */
+.summit {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+
+.summit__dot {
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: var(--ura-mint);
+  box-shadow: 0 0 12px 3px rgba(165, 242, 211, 0.8);
+}
+
+.summit__dot::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 1px solid var(--ura-mint);
+  border-radius: 50%;
+  animation: summit-ping 2s ease-out infinite;
+}
+
+@keyframes summit-ping {
+  from { transform: scale(0.4); opacity: 1; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+
+.summit__tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  display: grid;
+  gap: 4px;
+  min-width: 150px;
+  padding: 12px 16px;
+  border: 1px solid rgba(165, 242, 211, 0.4);
+  background: rgba(5, 7, 13, 0.85);
+  color: var(--ura-text);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+}
+
+.summit:hover .summit__tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.summit__tip b {
+  margin-bottom: 4px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  color: var(--ura-mint);
+}
+
+.summit__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.summit__row span:first-child {
+  color: var(--ura-dim);
+}
+
+.summit__row span:last-child {
+  font-family: var(--ura-mono);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}

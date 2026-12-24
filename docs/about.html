@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <!-- 読み込んでよい場所を決める（Content Security Policy．ページ内のスクリプトは使わない．決め方は README の「セキュリティ」） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- 「研究室について」はホームに統合した。古いリンクやブックマークから来た人をホームの概要へ移動させる -->
   <meta http-equiv="refresh" content="0; url=index.html#about">
