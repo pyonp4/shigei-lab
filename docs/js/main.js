@@ -126,6 +126,8 @@ function setupLanguage() {
     buttons.forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.lang === lang));
     });
+    // 言語に合わせて作り直すもの（お問い合わせの Turnstile など）に知らせる
+    document.dispatchEvent(new CustomEvent("langchange", { detail: { lang } }));
   };
 
   // 選んだ言語はページを移動しても引き継ぐ（保存できない環境では毎回日本語）
@@ -478,12 +480,14 @@ function setupFontSize() {
 
 // ===== お問い合わせフォーム（contact.html） =====
 // 送った内容は，編集画面のログインの仲立ち（Cloudflare Worker）が受け取り，研究室の編集画面で読む
+// ロボット対策に Cloudflare Turnstile を使う（下の setupTurnstile）
 function setupContactForm() {
   const form = document.getElementById("contact-form");
   if (!form) return;
   const fieldset = form.querySelector("fieldset");
   const button = form.querySelector("button[type=submit]");
   const status = document.getElementById("cf-status");
+  const captchaStatus = document.getElementById("cf-captcha-status");
   const shownAt = Date.now();
   const t = (ja, en) => (isEnglish() ? en : ja);
   const FIELDS = [
@@ -492,6 +496,14 @@ function setupContactForm() {
     ["subject", "件名を書いてください．", "Please enter a subject."],
     ["message", "お問い合わせ内容を書いてください．", "Please enter your message."],
   ];
+  const MAIL_HINT = ["上のメールアドレスへお送りください．", "send it to the email address above."];
+
+  // 手元（localhost）では手元の Worker に送る．?endpoint= で送り先を，?turnstile= でテスト用キーを選べる
+  // 公開サイトでは無視する（よそのページのリンクから送り先を変えられないようにするため）
+  const params = new URLSearchParams(location.search);
+  const isLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const endpoint = isLocal ? params.get("endpoint") || `http://${location.hostname}:8787/contact` : form.dataset.endpoint;
+  const sitekey = isLocal ? TURNSTILE_TEST_KEYS[params.get("turnstile")] || TURNSTILE_TEST_KEYS.pass : form.dataset.sitekey;
 
   const setStatus = (text, kind) => {
     status.textContent = text;
@@ -514,9 +526,22 @@ function setupContactForm() {
   };
   form.querySelectorAll("input, textarea").forEach((el) => el.addEventListener("input", () => clearError(el)));
 
+  // 確認欄の困りごとを知らせる．直ったら，その知らせだけを消す（送信の結果の知らせは消さない）
+  const CAPTCHA_TROUBLE = {
+    load: ["ロボットではないことの確認を読み込めませんでした．ページを再読み込みするか，", "The verification could not be loaded. Please reload the page or "],
+    error: ["ロボットではないことの確認でエラーが起きました．少し待つか，ページを再読み込みしてください．うまくいかないときは，", "Verification failed. Please wait a moment or reload the page. If it still does not work, "],
+  };
+  const captcha = setupTurnstile(document.getElementById("cf-captcha"), sitekey, (trouble) => {
+    if (trouble) {
+      const [ja, en] = CAPTCHA_TROUBLE[trouble];
+      captchaStatus.textContent = t(ja + MAIL_HINT[0], en + MAIL_HINT[1]);
+    } else {
+      captchaStatus.textContent = "";
+    }
+  });
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    setStatus("");
     // 書いていない欄を，その欄のすぐ下に知らせる
     let first = null;
     for (const [name, ja, en] of FIELDS) {
@@ -530,29 +555,144 @@ function setupContactForm() {
     }
     if (first) return first.focus();
 
+    // ロボットではないことの確認（Turnstile）が済むまでは送らない
+    const token = captcha.token();
+    if (!token) {
+      const [ja, en] = captcha.broken()
+        ? CAPTCHA_TROUBLE.load
+        : ["ロボットではないことの確認が終わっていません．送信ボタンの上の確認が済んでから，もう一度押してください．うまくいかないときは，", "Verification is not complete yet. Please wait for the check above the Send button, then press Send again. If it does not work, "];
+      captchaStatus.textContent = t(ja + MAIL_HINT[0], en + MAIL_HINT[1]);
+      return;
+    }
+
     const body = Object.fromEntries(["name", "email", "subject", "message", "website"].map((k) => [k, form.elements[k].value.trim()]));
     body.elapsed = Date.now() - shownAt;
     body.lang = currentLang();
     body.page = location.pathname;
+    body.token = token;
+    setStatus("");
     fieldset.disabled = true;
     const label = button.innerHTML;
     button.textContent = t("送信しています…", "Sending…");
     try {
-      const res = await fetch(form.dataset.endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         form.reset();
         setStatus(t("送信しました．お問い合わせありがとうございます．内容を確かめて，入力されたメールアドレスに返信します．\n※数日かかることがあります", "Your message has been sent. Thank you. We will reply to the email address you entered.\n* It may take a few days."), "ok");
       } else if (res.status === 429) {
         setStatus(t("続けて送られました．1分ほどたってから，もう一度送ってください．", "Please wait about a minute before sending again."), "error");
+      } else if (data.error === "captcha") {
+        setStatus(t("ロボットではないことの確認ができませんでした．送信ボタンの上の確認がもう一度済んでから，送り直してください．うまくいかないときは，" + MAIL_HINT[0], "Verification failed. Please wait for the check above the Send button to finish again, then resend. If it does not work, " + MAIL_HINT[1]), "error");
+      } else if (data.error === "invalid" && Array.isArray(data.fields)) {
+        // 送った後に見つかった入力の問題（長すぎる・使えない文字が入っているなど）を，その欄の下に知らせる
+        let first = null;
+        for (const name of data.fields) {
+          const input = form.elements[name];
+          if (!input) continue;
+          showError(input, name === "email" ? t("メールアドレスを確かめてください（例：name@example.com）．", "Please check the email address (e.g. name@example.com).") : t("この欄を確かめてください（長すぎるか，使えない文字が入っています）．", "Please check this field (it may be too long or contain characters that cannot be used)."));
+          first ||= input;
+        }
+        setStatus(t("入力を確かめてください．", "Please check your entries."), "error");
+        first?.focus();
       } else {
         throw new Error(String(res.status));
       }
     } catch {
-      setStatus(t("送信できませんでした．お手数ですが，上のメールアドレスへお送りください．", "Your message could not be sent. Please send it to the email address above."), "error");
+      setStatus(t("送信できませんでした．お手数ですが，" + MAIL_HINT[0], "Your message could not be sent. Please " + MAIL_HINT[1]), "error");
     } finally {
       fieldset.disabled = false;
       button.innerHTML = label;
-
+      // 通信が切れた場合もトークンが使われている可能性があるので，毎回確認をやり直す
+      captcha.reset();
     }
   });
+}
+
+// ===== ロボット対策（Cloudflare Turnstile） =====
+// お問い合わせフォームの「ロボットではないこと」の確認欄を出す．モード（Managed）は Cloudflare のウィジェットの設定で選ぶ
+// 合格すると token() が合格の印（トークン）を返す．トークンは約5分で切れ，1回しか使えない（Worker の /contact で確かめる）
+// onTrouble("load" | "error") で困りごとを，onTrouble(null) で直ったことを知らせる
+// テスト用のキー：https://developers.cloudflare.com/turnstile/troubleshooting/testing/
+const TURNSTILE_TEST_KEYS = {
+  pass: "1x00000000000000000000AA", // 必ず合格する
+  fail: "2x00000000000000000000AB", // 必ず不合格になる
+  interactive: "3x00000000000000000000FF", // 必ずチェックボックスを押させる
+};
+const TURNSTILE_LOAD_TIMEOUT = 15000;
+
+function setupTurnstile(box, sitekey, onTrouble) {
+  let widgetId = null;
+  let token = "";
+  let broken = false;
+  const clear = () => {
+    token = "";
+  };
+
+  const render = () => {
+    if (!window.turnstile || !box) return;
+    if (widgetId !== null) window.turnstile.remove(widgetId);
+    clear();
+    widgetId = window.turnstile.render(box, {
+      sitekey,
+      action: "contact",
+      size: "flexible",
+      language: currentLang(),
+      callback: (t) => {
+        token = t;
+        onTrouble(null);
+      },
+      // 期限切れ・時間切れは Turnstile が自動でやり直すので，手元のトークンを捨てるだけ
+      "expired-callback": clear,
+      "timeout-callback": clear,
+      "error-callback": () => {
+        clear();
+        onTrouble("error");
+      },
+    });
+  };
+
+  const fail = () => {
+    if (window.turnstile || broken) return;
+    broken = true;
+    if (box) box.hidden = true;
+    onTrouble("load");
+  };
+
+  if (box && sitekey) {
+    window.onTurnstileLoad = () => {
+      if (broken) {
+        // 遅れて読み込めたときは，確認欄を出し直す
+        broken = false;
+        box.hidden = false;
+        onTrouble(null);
+      }
+      render();
+    };
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad";
+    script.async = true;
+    script.onerror = fail;
+    document.head.append(script);
+    setTimeout(fail, TURNSTILE_LOAD_TIMEOUT);
+    // 言語を切り替えたら，確認欄もその言語で出し直す
+    document.addEventListener("langchange", render);
+  } else {
+    broken = true;
+  }
+
+  return {
+    token: () => token,
+    broken: () => broken,
+    reset: () => {
+      clear();
+      if (window.turnstile && widgetId !== null) {
+        try {
+          window.turnstile.reset(widgetId);
+        } catch {
+          onTrouble("error");
+        }
+      }
+    },
+  };
 }

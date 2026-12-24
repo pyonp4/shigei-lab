@@ -96,10 +96,11 @@
 
         <!-- ===== お問い合わせフォーム =====
              送った内容は，ログインの仲立ちの Cloudflare Worker（auth-worker/ の /contact）が受け取って保管し，
-             研究室の編集画面（admin/ の「お問い合わせ」）で読む．送る処理は js/main.js の setupContactForm -->
+             研究室の編集画面（admin/ の「お問い合わせ」）で読む．送る処理は js/main.js の setupContactForm
+             data-sitekey は Cloudflare Turnstile（ロボット対策）のサイトキー．公開してよい値（Secret key はここに書かない） -->
         <h2 id="form" data-en="Contact form">フォームで問い合わせる</h2>
         <p data-en="Fill in the form below and press &quot;Send&quot;. A member of the lab will reply to the email address you enter.">下の欄に書いて「送信する」を押してください．研究室のメンバーが内容を確かめ，入力されたメールアドレスに返信します．</p>
-        <form class="contact-form" id="contact-form" data-endpoint="https://shigei-lab-auth.shigei-pluto.workers.dev/contact" novalidate>
+        <form class="contact-form" id="contact-form" data-endpoint="https://shigei-lab-auth.shigei-pluto.workers.dev/contact" data-sitekey="0x4AAAAAAG76d_YDHn6lQlSG" novalidate>
           <fieldset class="contact-form__fields">
             <legend class="visually-hidden" data-en="Contact form">お問い合わせフォーム</legend>
             <div class="form-field">
@@ -124,6 +125,9 @@
               <input type="text" id="cf-website" name="website" tabindex="-1" autocomplete="off">
             </div>
             <p class="form-note" data-en="The information you send is used only to reply to your enquiry.">送信された内容は，お問い合わせへの返信のためだけに使います．</p>
+            <!-- ロボット対策（Cloudflare Turnstile）の確認欄．js/main.js が中身を入れる -->
+            <div class="form-captcha" id="cf-captcha"></div>
+            <p class="form-status is-error" id="cf-captcha-status" role="status" aria-live="polite"></p>
             <div class="btn-row">
               <button type="submit" class="btn" data-en="Send">送信する</button>
             </div>

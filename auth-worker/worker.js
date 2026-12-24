@@ -26,6 +26,11 @@
 //
 //   /contact        … サイトのお問い合わせフォームから送られた内容を受け取り，MESSAGES に入れる
 //   /messages       … お問い合わせの一覧・中身・既読・削除（編集画面にログインした人だけ）
+//
+// お問い合わせのロボット対策（Cloudflare Turnstile）に，さらに次を入れる
+//   TURNSTILE_SECRET_KEY      … Turnstile のウィジェットの Secret key（種類は Secret にする）．ないときは受け付けない
+//   TURNSTILE_HOSTNAMES       … （なくてもよい）フォームを置いてよいホスト名（カンマ区切り）．入れないときは pyonp4.github.io
+//   TURNSTILE_ALLOW_TEST_KEYS … 手元で試すときだけ 1 にする（公式のテスト用キーの結果を通す）．本番では入れない
 
 const STATE_COOKIE = "shigei_lab_login";
 
@@ -301,6 +306,11 @@ async function graphql(env, query) {
 
 const LIMITS = { name: 100, email: 200, subject: 100, message: 5000 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 1行の欄には制御文字（改行を含む）を，本文には改行・タブ以外の制御文字を入れさせない
+const CONTROL_LINE = /[\u0000-\u001f\u007f]/;
+const CONTROL_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const TURNSTILE_ACTION = "contact";
+const TURNSTILE_TOKEN_MAX = 2048;
 // 新しいものが先に並ぶよう，キーは「大きな数 − 時刻」で始める（KV はキーの順に並ぶ）
 const messageKey = (now) => `msg:${String(9999999999999 - now).padStart(13, "0")}:${crypto.randomUUID()}`;
 const isMessageKey = (k) => /^msg:\d{13}:[0-9a-f-]{36}$/.test(k);
@@ -311,7 +321,7 @@ async function contact(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (request.method !== "POST") return json(request, env, { error: "method" }, 405);
   if (!corsHeaders(request, env)["access-control-allow-origin"]) return json(request, env, { error: "origin", message: "このページからは送れません" }, 403);
-  if (!env.MESSAGES) return json(request, env, { error: "not_configured", message: "お問い合わせの受け付けの準備がまだです" }, 501);
+  if (!env.MESSAGES || !env.TURNSTILE_SECRET_KEY) return json(request, env, { error: "not_configured", message: "お問い合わせの受け付けの準備がまだです" }, 501);
 
   const text = await request.text();
   if (text.length > 20000) return json(request, env, { error: "too_long", message: "内容が長すぎます" }, 413);
@@ -319,27 +329,79 @@ async function contact(request, env) {
   try {
     body = JSON.parse(text);
   } catch {
-    return json(request, env, { error: "bad_request", message: "送れませんでした" }, 400);
+    body = null;
   }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json(request, env, { error: "bad_request", message: "送れませんでした" }, 400);
   // ロボット対策：人には見えない欄に何か入っている，または開いてすぐ送られたものは，受け取ったふりをして捨てる
-  if (body.website || Number(body.elapsed) < 3000) return json(request, env, { ok: true });
+  if (body.website || !(Number(body.elapsed) >= 3000)) return json(request, env, { ok: true });
 
   const m = {};
-  for (const k of Object.keys(LIMITS)) m[k] = String(body[k] ?? "").trim();
-  const bad = Object.keys(LIMITS).filter((k) => !m[k] || m[k].length > LIMITS[k]);
+  const bad = [];
+  for (const k of Object.keys(LIMITS)) {
+    m[k] = typeof body[k] === "string" ? body[k].trim() : "";
+    const control = k === "message" ? CONTROL_TEXT : CONTROL_LINE;
+    if (!m[k] || m[k].length > LIMITS[k] || control.test(m[k])) bad.push(k);
+  }
   if (!EMAIL.test(m.email)) bad.push("email");
   if (bad.length) return json(request, env, { error: "invalid", fields: [...new Set(bad)], message: "入力に足りないところがあります" }, 400);
 
-  // 同じところから続けて送られたものは，1分あける
+  // ロボット対策：Turnstile の合格の印（トークン）を Cloudflare に確かめる．通らないものは保存しない
   const ip = request.headers.get("cf-connecting-ip") || "";
+  const token = typeof body.token === "string" ? body.token : "";
+  const verdict = token && token.length <= TURNSTILE_TOKEN_MAX ? await verifyTurnstile(token, ip, env) : "failed";
+  if (verdict === "unavailable") return json(request, env, { error: "captcha_unavailable", message: "ロボットではないことを確かめられませんでした" }, 502);
+  if (verdict !== "ok") return json(request, env, { error: "captcha", message: "ロボットではないことの確認ができませんでした．もう一度確認してから送ってください" }, 403);
+
+  // 同じところから続けて送られたものは，1分あける
   const rateKey = `rate:${(await sha256(ip)).slice(0, 32)}`;
   if (ip && (await env.MESSAGES.get(rateKey))) return json(request, env, { error: "too_many", message: "続けて送られました．1分ほどたってから送ってください" }, 429);
   if (ip) await env.MESSAGES.put(rateKey, "1", { expirationTtl: 60 });
 
   const now = Date.now();
-  const record = { ...m, at: new Date(now).toISOString(), lang: body.lang === "en" ? "en" : "ja", page: String(body.page || "").slice(0, 200), read: false };
+  const page = typeof body.page === "string" ? body.page.slice(0, 200) : "";
+  const record = { ...m, at: new Date(now).toISOString(), lang: body.lang === "en" ? "en" : "ja", page, read: false };
   await env.MESSAGES.put(messageKey(now), JSON.stringify(record), { metadata: summary(record) });
   return json(request, env, { ok: true });
+}
+
+// Turnstile のトークンを Siteverify API で確かめる
+//   "ok"          … 合格．許可したホスト名のページで，お問い合わせ用（action が contact）に作られたもの
+//   "failed"      … 不合格（偽物・期限切れ・使用済み・ほかのページや用途のもの）．確認をやり直してもらう
+//   "unavailable" … Cloudflare とうまく話せない，または Secret key が違う．メールで問い合わせてもらう
+// https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
+const turnstileHostnames = (env) =>
+  String(env.TURNSTILE_HOSTNAMES || "pyonp4.github.io")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+async function verifyTurnstile(token, ip, env) {
+  const form = new FormData();
+  form.append("secret", env.TURNSTILE_SECRET_KEY);
+  form.append("response", token);
+  if (ip) form.append("remoteip", ip);
+  let data;
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return "unavailable";
+    data = await res.json();
+  } catch {
+    return "unavailable";
+  }
+  if (!data || typeof data !== "object") return "unavailable";
+  if (data.success !== true) {
+    const codes = Array.isArray(data["error-codes"]) ? data["error-codes"] : [];
+    return codes.some((c) => ["missing-input-secret", "invalid-input-secret", "internal-error"].includes(c)) ? "unavailable" : "failed";
+  }
+  // 公式のテスト用キーの結果は，ホスト名が example.com で action もない．手元で試すときだけ通す
+  if (data.metadata?.result_with_testing_key) return env.TURNSTILE_ALLOW_TEST_KEYS === "1" ? "ok" : "failed";
+  if (!turnstileHostnames(env).includes(String(data.hostname || "").toLowerCase())) return "failed";
+  if (data.action !== TURNSTILE_ACTION) return "failed";
+  return "ok";
 }
 
 // 編集画面から読む・既読にする・消す
