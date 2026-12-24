@@ -5,7 +5,7 @@ import { h } from "../ui.js";
 import { icon } from "../icons.js";
 import { readFile, listDir, latestRuns, recentCommits, DEMO } from "../github.js";
 import { fetchStats, StatsError } from "../analytics.js";
-import { listMessages, MessagesError } from "../messages.js";
+import { listMessages, MessagesError, canReadInbox } from "../messages.js";
 import { listLog } from "../auth.js";
 import { sparkline, fmt, dayLabel } from "../chart.js";
 
@@ -23,7 +23,8 @@ export async function render(main, ctx) {
   const runs = latestRuns();
   const commits = recentCommits(6);
   const stats = fetchStats(30);
-  const inbox = listMessages();
+  // お問い合わせは，読める人（管理者と「お問い合わせ担当」）のときだけ読みにいく
+  const inbox = canReadInbox(ctx.user) ? listMessages() : Promise.resolve({ items: [], unread: 0 });
 
   const kpis = h("div", { class: "kpis" });
   const todo = h("section", { class: "panel dash-todo", "aria-labelledby": "todo-h" });

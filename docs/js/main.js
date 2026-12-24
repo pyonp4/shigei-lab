@@ -610,6 +610,10 @@ function setupContactForm() {
       captcha.reset();
     }
   });
+
+  // 入力欄は HTML では使えない（disabled）ようにしてある．送る処理の準備ができたここで，はじめて使えるようにする
+  // （JavaScript が動かないときは，入力も送信もできない．内容が URL に付いて送られることもない）
+  fieldset.disabled = false;
 }
 
 // ===== ロボット対策（Cloudflare Turnstile） =====

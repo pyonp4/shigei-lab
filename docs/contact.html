@@ -97,11 +97,19 @@
         <!-- ===== お問い合わせフォーム =====
              送った内容は，ログインの仲立ちの Cloudflare Worker（auth-worker/ の /contact）が受け取って保管し，
              研究室の編集画面（admin/ の「お問い合わせ」）で読む．送る処理は js/main.js の setupContactForm
-             data-sitekey は Cloudflare Turnstile（ロボット対策）のサイトキー．公開してよい値（Secret key はここに書かない） -->
+             data-sitekey は Cloudflare Turnstile（ロボット対策）のサイトキー．公開してよい値（Secret key はここに書かない）
+             入力欄は最初は使えない（disabled）．js/main.js が動いたときだけ使えるようにする．
+             JavaScript が動かないときに，入力した内容が URL に付いて送られないよう，method="post" にしている -->
         <h2 id="form" data-en="Contact form">フォームで問い合わせる</h2>
         <p data-en="Fill in the form below and press &quot;Send&quot;. A member of the lab will reply to the email address you enter.">下の欄に書いて「送信する」を押してください．研究室のメンバーが内容を確かめ，入力されたメールアドレスに返信します．</p>
-        <form class="contact-form" id="contact-form" data-endpoint="https://shigei-lab-auth.shigei-pluto.workers.dev/contact" data-sitekey="0x4AAAAAAG76d_YDHn6lQlSG" novalidate>
-          <fieldset class="contact-form__fields">
+        <noscript>
+          <div class="form-noscript">
+            <p>このフォームは JavaScript を使います．JavaScript が使えないときは，上のメールアドレス（shigei@ibe.kagoshima-u.ac.jp）へメールでお問い合わせください．</p>
+            <p lang="en">This form needs JavaScript. If JavaScript is turned off, please email us at the address above (shigei@ibe.kagoshima-u.ac.jp).</p>
+          </div>
+        </noscript>
+        <form class="contact-form" id="contact-form" method="post" action="#form" data-endpoint="https://shigei-lab-auth.shigei-pluto.workers.dev/contact" data-sitekey="0x4AAAAAAG76d_YDHn6lQlSG" novalidate>
+          <fieldset class="contact-form__fields" disabled>
             <legend class="visually-hidden" data-en="Contact form">お問い合わせフォーム</legend>
             <div class="form-field">
               <label for="cf-name" data-en="Name">お名前</label>
@@ -124,7 +132,18 @@
               <label for="cf-website">Website</label>
               <input type="text" id="cf-website" name="website" tabindex="-1" autocomplete="off">
             </div>
-            <p class="form-note" data-en="The information you send is used only to reply to your enquiry.">送信された内容は，お問い合わせへの返信のためだけに使います．</p>
+            <!-- 個人情報の取り扱い（利用目的・保管期間・問い合わせ先）．保管期間は auth-worker の CONTACT_RETENTION_DAYS と合わせる -->
+            <div class="form-privacy">
+              <p class="form-privacy__title" data-en="How we handle your personal information">個人情報の取り扱いについて</p>
+              <ul>
+                <li data-en="&lt;strong&gt;Purpose:&lt;/strong&gt; Your name, email address and message are used only to answer your enquiry and to contact you about it.">
+                  <strong>利用目的：</strong>お名前・メールアドレス・内容は，お問い合わせへの回答と，そのための連絡にだけ使います．</li>
+                <li data-en="&lt;strong&gt;Retention:&lt;/strong&gt; Only lab staff in charge can read it. It is deleted automatically 180 days after we receive it.">
+                  <strong>保管期間：</strong>研究室の担当者だけが読み，受け付けから180日たつと自動で削除します．</li>
+                <li data-en="&lt;strong&gt;Contact:&lt;/strong&gt; For questions about your information, please email &lt;a href=&quot;mailto:shigei@ibe.kagoshima-u.ac.jp&quot;&gt;shigei@ibe.kagoshima-u.ac.jp&lt;/a&gt;.">
+                  <strong>問い合わせ先：</strong>取り扱いについてのご質問は，<a href="mailto:shigei@ibe.kagoshima-u.ac.jp">shigei@ibe.kagoshima-u.ac.jp</a> へお送りください．</li>
+              </ul>
+            </div>
             <!-- ロボット対策（Cloudflare Turnstile）の確認欄．js/main.js が中身を入れる -->
             <div class="form-captcha" id="cf-captcha"></div>
             <p class="form-status is-error" id="cf-captcha-status" role="status" aria-live="polite"></p>

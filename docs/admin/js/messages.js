@@ -9,6 +9,10 @@ export class MessagesError extends Error {
   }
 }
 
+// お問い合わせを読めるのは，ID とパスワードでログインした管理者と「お問い合わせ担当」の人だけ
+// （本当の確認は Worker がする．ここではメニューやダッシュボードに出すかどうかを決めるだけ）
+export const canReadInbox = (u) => !!u && u.via === "password" && (u.role === "admin" || u.inbox === true);
+
 async function call(path, { method = "GET", body } = {}) {
   let res;
   try {
@@ -41,14 +45,18 @@ export async function listMessages({ fresh = false } = {}) {
 export const forgetList = () => (cache = null);
 
 export async function getMessage(id) {
-  if (DEMO) return { id, ...demo.get(id) };
+  if (DEMO) {
+    const m = demo.get(id);
+    if (!m) throw new MessagesError("not_found", "見つかりません（削除されたか，保管期間を過ぎた可能性があります）");
+    return { id, ...m, expires: new Date(Date.parse(m.at) + 180 * 864e5).toISOString() };
+  }
   return call(`/messages/${encodeURIComponent(id)}`);
 }
 export async function setRead(id, read) {
   forgetList();
   if (DEMO) {
     demo.get(id).read = read;
-    return { id, ...demo.get(id) };
+    return { id, read };
   }
   return call(`/messages/${encodeURIComponent(id)}`, { method: "PATCH", body: { read } });
 }
@@ -67,5 +75,5 @@ const demo = new Map([
 ]);
 function demoList() {
   const items = [...demo].map(([id, m]) => ({ id, at: m.at, name: m.name, subject: m.subject, read: m.read }));
-  return { demo: true, items, unread: items.filter((i) => !i.read).length };
+  return { demo: true, items, unread: items.filter((i) => !i.read).length, retentionDays: 180 };
 }

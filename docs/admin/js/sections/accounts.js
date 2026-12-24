@@ -33,9 +33,11 @@ export async function render(main, ctx) {
       h("h2", {}, "役割について"),
       h("dl", { class: "roles" }, [
         h("dt", {}, "編集者"),
-        h("dd", {}, "サイトの編集，お問い合わせとアクセス解析を見る，自分のパスワードを変える．"),
+        h("dd", {}, "サイトの編集，アクセス解析を見る，自分のパスワードを変える．"),
         h("dt", {}, "管理者"),
-        h("dd", {}, "編集者ができることに加えて，アカウントの追加・変更・削除，仮のパスワードの出し直し，操作の記録を見る．管理者は2人以上いると安心です．"),
+        h("dd", {}, "編集者ができることに加えて，お問い合わせを読む，アカウントの追加・変更・削除，仮のパスワードの出し直し，操作の記録を見る．管理者は2人以上いると安心です．"),
+        h("dt", {}, "お問い合わせ担当"),
+        h("dd", {}, "編集者に付けると，お問い合わせ（名前・メールアドレスなどの個人の情報が入っています）を読んで返信できます．返信する人にだけ付けてください．「編集」から付け外しできます．"),
       ]),
     ])
   );
@@ -51,6 +53,7 @@ function row(u, me, ctx, reload) {
       h("p", { class: "acc__name" }, [
         u.name,
         h("span", { class: `badge${u.role === "admin" ? " badge--admin" : ""}` }, ROLE_NAMES[u.role] || u.role),
+        u.role !== "admin" && u.inbox ? h("span", { class: "badge" }, "お問い合わせ担当") : null,
         u.id === me ? h("span", { class: "badge" }, "自分") : null,
       ]),
       h("p", { class: "acc__meta" }, `ログインID：${u.id}・${u.lastLogin ? `最後のログイン ${when(u.lastLogin)}` : "まだログインしていません"}`),
@@ -96,6 +99,20 @@ function roleChoice(current) {
   ]);
 }
 
+// 「お問い合わせ担当」のチェック．管理者はいつでも読めるので，管理者を選んだときは押せないようにする
+function inboxChoice(form, checked) {
+  const box = h("input", { type: "checkbox", name: "inbox", checked: !!checked });
+  const hint = h("p", { class: "hint" }, "");
+  const sync = () => {
+    const admin = form.elements.role?.value === "admin";
+    box.disabled = admin;
+    hint.textContent = admin ? "管理者は，いつでもお問い合わせを読めます．" : "付けると，お問い合わせ（個人の情報が入っています）を読んで返信できます．";
+  };
+  form.addEventListener("change", (e) => e.target.name === "role" && sync());
+  queueMicrotask(sync);
+  return h("div", { class: "field" }, [h("label", { class: "check" }, [box, "お問い合わせ担当にする"]), hint]);
+}
+
 async function add(ctx, reload) {
   const status = h("p", { class: "form-status", role: "alert" });
   const form = h("form", { novalidate: true, onsubmit: (e) => e.preventDefault() }, [
@@ -104,6 +121,7 @@ async function add(ctx, reload) {
     roleChoice("editor"),
     status,
   ]);
+  form.insertBefore(inboxChoice(form, false), status);
   let created = null;
   await openDialog({
     title: "アカウントを追加",
@@ -119,7 +137,8 @@ async function add(ctx, reload) {
           if (!ID_RULE.test(id)) return fail(status, "ログインIDは半角の英小文字・数字・「-」「_」で3〜32文字にしてください．", form.elements.id);
           if (!name) return fail(status, "表示名を入れてください．", form.elements.name);
           try {
-            created = await createAccount({ id, name, role: form.elements.role.value });
+            const role = form.elements.role.value;
+            created = await createAccount({ id, name, role, inbox: role !== "admin" && form.elements.inbox.checked });
             return true;
           } catch (e) {
             return fail(status, `${e.message}．`, e.code === "exists" ? form.elements.id : null);
@@ -148,6 +167,7 @@ async function edit(u, ctx, reload) {
     roleChoice(u.role),
     status,
   ]);
+  form.insertBefore(inboxChoice(form, u.inbox), status);
   const saved = await openDialog({
     title: `${u.name} さんのアカウント`,
     body: form,
@@ -160,7 +180,9 @@ async function edit(u, ctx, reload) {
           const name = form.elements.name.value.trim();
           if (!name) return fail(status, "表示名を入れてください．", form.elements.name);
           try {
-            await updateAccount(u.id, { name, role: form.elements.role.value });
+            const role = form.elements.role.value;
+            // 管理者にするときは，チェックは変えない（管理者はいつでも読める）
+            await updateAccount(u.id, { name, role, ...(role === "admin" ? {} : { inbox: form.elements.inbox.checked }) });
             return true;
           } catch (e) {
             return fail(status, `${e.message}．`);

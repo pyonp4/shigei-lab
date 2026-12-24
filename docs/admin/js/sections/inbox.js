@@ -1,6 +1,7 @@
 // お問い合わせ：サイトのフォームから届いた内容を読み，メールで返信する
 //   #/inbox        … 一覧（新しい順．まだ読んでいないものは太字と「未読」）
 //   #/inbox/<id>   … 1件の中身（開くと既読になる）
+// 読めるのは管理者と「お問い合わせ担当」の人だけ（Worker が確かめる．メニューにも出さない）
 import { h } from "../ui.js";
 import { icon } from "../icons.js";
 import { confirmDialog } from "../dialog.js";
@@ -26,7 +27,9 @@ async function renderList(main, ctx) {
   refreshBadges(data.unread);
   const items = data.items;
   main.replaceChildren(
-    head("サイトのお問い合わせフォームから届いた内容です．返信は，開いた画面の「メールで返信する」から，自分のメールで送ってください．"),
+    head(
+      `サイトのお問い合わせフォームから届いた内容です．返信は，開いた画面の「メールで返信する」から，自分のメールで送ってください．届いた日から${data.retentionDays || 180}日たつと自動で削除されます．`
+    ),
     data.demo ? h("p", { class: "notice" }, "お試しモードなので，見本のお問い合わせを出しています．") : "",
     h("section", { class: "panel", "aria-labelledby": "inbox-h" }, [
       h("div", { class: "panel__head" }, [
@@ -58,7 +61,10 @@ async function renderOne(main, ctx, id) {
   let m;
   try {
     m = await getMessage(id);
-    if (!m.read) m = await setRead(id, true); // 開いたら既読にする
+    if (!m.read) {
+      await setRead(id, true); // 開いたら既読にする
+      m.read = true;
+    }
   } catch (e) {
     main.replaceChildren(head(""), ...problem(e), h("p", {}, h("a", { href: "#/inbox" }, "一覧に戻る")));
     return;
@@ -95,6 +101,8 @@ async function renderOne(main, ctx, id) {
         h("dd", {}, when(m.at, true)),
         m.lang === "en" ? h("dt", {}, "言葉") : null,
         m.lang === "en" ? h("dd", {}, "英語のページから") : null,
+        m.expires ? h("dt", {}, "自動で削除") : null,
+        m.expires ? h("dd", {}, `${when(m.expires, true).split(" ")[0]}ごろ（届いた日から決まった日数で消えます）`) : null,
       ]),
       // 中身は送った人が書いた文字なので，そのまま文字として出す（HTML として扱わない）
       h("div", { class: "message__body" }, m.message),
@@ -109,6 +117,16 @@ async function renderOne(main, ctx, id) {
 }
 
 function problem(e) {
+  if (e instanceof MessagesError && e.code === "forbidden") {
+    return [
+      h("section", { class: "panel empty" }, [
+        h("span", { class: "empty__icon" }, icon("mail", { size: 32 })),
+        h("h2", {}, "お問い合わせを読む権限がありません"),
+        h("p", {}, "お問い合わせには個人の情報（名前・メールアドレス）が入っているので，管理者と「お問い合わせ担当」の人だけが読めます．"),
+        h("p", { class: "hint" }, "読む必要があるときは，編集画面の管理者に「アカウント」で「お問い合わせ担当」を付けてもらい，ログインIDとパスワードでログインしてください．"),
+      ]),
+    ];
+  }
   if (e instanceof MessagesError && e.code === "not_configured") {
     return [
       h("section", { class: "panel empty" }, [

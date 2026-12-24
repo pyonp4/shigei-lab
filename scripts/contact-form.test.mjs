@@ -17,7 +17,7 @@ const values = {
 
 // ブラウザのフォームと Turnstile を置き換え、実際の送信処理を動かす
 function setup({ hostname = "localhost", search = "", lang = "ja", resetWidget = () => {} } = {}) {
-  const fieldset = { disabled: false };
+  const fieldset = { disabled: true }; // HTML では使えないようにしてある（JavaScript が動いたときだけ使える）
   const button = { innerHTML: "送信する" };
   const status = { textContent: "" };
   const captchaStatus = { textContent: "" };
@@ -43,6 +43,7 @@ function setup({ hostname = "localhost", search = "", lang = "ja", resetWidget =
   let options;
   let resets = 0;
   let response = () => Response.json({ ok: true });
+  const navigations = []; // ページの移動（location.href などへの代入）を記録する
   const window = {
     turnstile: {
       render: (_, config) => { options = config; return "widget"; },
@@ -57,21 +58,26 @@ function setup({ hostname = "localhost", search = "", lang = "ja", resetWidget =
       createElement: () => ({}),
       head: { append() {} },
     },
-    location: { hostname, search, pathname: "/docs/contact.html" },
+    location: {
+      hostname, search, pathname: "/docs/contact.html",
+      set href(v) { navigations.push(v); },
+      assign: (v) => navigations.push(v),
+      replace: (v) => navigations.push(v),
+    },
     URLSearchParams,
     window,
     setTimeout() {},
     fetch: async (url, init) => {
-      requests.push({ url, body: JSON.parse(init.body) });
+      requests.push({ url, method: init.method, body: JSON.parse(init.body) });
       return response();
     },
   });
   window.onTurnstileLoad();
   return {
-    form, fieldset, status, captchaStatus, options, requests,
+    form, fieldset, status, captchaStatus, options, requests, navigations,
     get resets() { return resets; },
     respond: (fn) => { response = fn; },
-    submit: () => submit({ preventDefault() {} }),
+    submit: (event = { preventDefault() {} }) => submit(event),
   };
 }
 
@@ -184,4 +190,49 @@ test("公開サイトでは endpoint とテスト用キーの指定を無視す�
   page.options.callback("production-token");
   await page.submit();
   assert.equal(page.requests[0].url, productionEndpoint);
+});
+
+test("入力欄は，送る処理の準備ができてから使えるようにする（JavaScript が動かないときは使えないまま）", () => {
+  const page = setup();
+  assert.equal(page.fieldset.disabled, false);
+});
+
+test("通信が切れても，ページを移動せず，入力した内容を URL に付けない", async () => {
+  for (const fail of [() => { throw new TypeError("Network error"); }, () => new Response("<html>", { status: 502 })]) {
+    const page = setup({ hostname: "pyonp4.github.io" });
+    page.respond(fail);
+    page.options.callback("token");
+    let prevented = 0;
+    await page.submit({ preventDefault() { prevented++; } });
+    assert.equal(prevented, 1, "ブラウザのふつうの送信（URL に付けて送ることがある）を止める");
+    assert.deepEqual(page.navigations, []);
+    assert.equal(page.requests.length, 1);
+    assert.equal(page.requests[0].method, "POST");
+    assert.equal(page.requests[0].url, productionEndpoint, "送り先の URL に入力した内容を付けない");
+    assert.match(page.status.textContent, /送信できませんでした/);
+  }
+});
+
+test("入力が足りないときも，ふつうの送信は止める", async () => {
+  const page = setup();
+  page.form.elements.name.value = "";
+  Object.assign(page.form.elements.name, { focus() {}, after() {}, setAttribute() {} });
+  let prevented = 0;
+  await page.submit({ preventDefault() { prevented++; } });
+  assert.equal(prevented, 1);
+  assert.equal(page.requests.length, 0);
+  assert.deepEqual(page.navigations, []);
+});
+
+test("contact.html：フォームは post で，入力欄は最初は使えず，JavaScript がないときの案内がある", () => {
+  const html = readFileSync(new URL("../docs/contact.html", import.meta.url), "utf8");
+  const form = html.match(/<form[^>]*id="contact-form"[^>]*>/)[0];
+  assert.match(form, /method="post"/);
+  assert.match(html, /<fieldset class="contact-form__fields" disabled>/);
+  assert.match(html, /<noscript>[\s\S]*shigei@ibe\.kagoshima-u\.ac\.jp[\s\S]*<\/noscript>/);
+  // 個人情報の取り扱い（利用目的・保管期間・問い合わせ先）を日英で出す
+  const privacy = html.match(/<div class="form-privacy">[\s\S]*?<\/div>/)[0];
+  for (const ja of ["利用目的", "180日", "問い合わせ先"]) assert.ok(privacy.includes(ja), ja);
+  for (const en of ["Purpose", "180 days", "Contact:"]) assert.ok(privacy.includes(en), en);
+  assert.doesNotMatch(privacy.replace(/data-en="[^"]*"/g, ""), /[、。]/, "句読点は「，」「．」");
 });
