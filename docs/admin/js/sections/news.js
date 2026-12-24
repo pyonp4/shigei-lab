@@ -89,7 +89,7 @@ async function renderList(main, ctx) {
           h("p", {}, "保存したばかりで，サイトにまだ反映されていないニュースがあります（1〜2分で反映されます）："),
           h("ul", {}, waiting.map((id) => h("li", {}, h("a", { href: `#/news/${encodeURIComponent(id)}` }, id)))),
         ])
-      : null,
+      : "",
     h("section", { class: "panel" }, [
       h("div", { class: "field" }, [
         h("label", { for: "news-q" }, "さがす"),
