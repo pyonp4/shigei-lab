@@ -14,11 +14,11 @@ keep_vars = true
 # 保管庫（Workers KV）．id は Cloudflare の「ストレージとデータベース → Workers KV」の一覧に出る（鍵ではない）
 [[kv_namespaces]]
 binding = "MESSAGES"
-id = "MESSAGES_KV_ID"
+id = "04c5969b67c649f4944aca5d2f0ac142"
 
 [[kv_namespaces]]
 binding = "ACCOUNTS"
-id = "ACCOUNTS_KV_ID"
+id = "e6ef6d0641b04d369c32278475fe8662"
 
 # お問い合わせの送りすぎを止める（Workers Rate Limiting．同じ送信元ごと．period は 10 か 60 秒だけ）
 #   CONTACT_TRY  … 送る試み（入力の誤りやロボット対策の失敗も含む）
