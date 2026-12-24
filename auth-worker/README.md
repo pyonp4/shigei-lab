@@ -9,7 +9,9 @@ GitHub のログインでは，最後に「秘密の鍵（Client secret）」を
 
 ## GitHub Actions からデプロイする
 
-すでに作成した Worker（`shigei-lab-auth`）のコードを GitHub から更新できる．公開リポジトリの標準ランナーを使うため，GitHub Actions も無料で利用できる．
+すでに作成した Worker（`shigei-lab-auth`）を GitHub から更新できる．公開リポジトリの標準ランナーを使うため，GitHub Actions も無料で利用できる．
+
+**Worker の更新は，この方法だけで行う．** Cloudflare の画面の「コードを編集」で貼り替えると，お問い合わせの送りすぎを止める仕組み（9）がつながらず，お問い合わせを受け付けなくなる．
 
 ### デプロイ用の鍵を登録する（1回だけ）
 
@@ -22,6 +24,8 @@ GitHub のログインでは，最後に「秘密の鍵（Client secret）」を
    | `CLOUDFLARE_ACCOUNT_ID` | Worker のある Cloudflare アカウントの ID |
    | `CLOUDFLARE_API_TOKEN` | 1 で作ったデプロイ専用の API トークン |
 
+4. `auth-worker/wrangler.production.toml` の `MESSAGES_KV_ID` と `ACCOUNTS_KV_ID` を，保管庫（KV）の ID に書き換えて `main` に入れる．ID は Cloudflare の「ストレージとデータベース」→「Workers KV」の一覧で，`shigei-lab-messages`（`MESSAGES`）と `shigei-lab-accounts`（`ACCOUNTS`）の横に出る32文字の英数字．鍵ではないので，リポジトリに書いてよい．
+
 ### コードの更新方法
 
 1. `auth-worker/worker.js` の変更を PR にして，確認後に `main` にマージする．
@@ -29,7 +33,10 @@ GitHub のログインでは，最後に「秘密の鍵（Client secret）」を
 3. 「Run workflow」でブランチ `main` を選んで実行する．
 4. Actions で成功（緑のチェック）を確認する．
 
-ワークフローは手動実行したときだけ動く．Cloudflare API の [バージョン更新機能](https://developers.cloudflare.com/api/workers/versions/latest/methods/edit/) を使い，ログイン用の秘密情報，アクセス解析の設定，お問い合わせ用の KV などの既存設定を引き継いでコードを更新する．
+ワークフローは手動実行したときだけ動く．`worker.js` のテストを動かしてから，`wrangler.production.toml` の設定で `wrangler deploy` する．
+
+- 鍵（Secret）と文字の変数（Text）は，Cloudflare の画面で入れたものがそのまま残る（`keep_vars = true`）．
+- 保管庫（KV）・頻度制限・Durable Object のつなぎ方（バインディング）は，`wrangler.production.toml` に書いたものだけになる．Cloudflare の画面でバインディングを足しても次のデプロイで消えるので，足すときは `wrangler.production.toml` に書く．
 
 最新バージョンが公開中のバージョンと異なる場合や，複数バージョンにアクセスを振り分けている場合はデプロイを中止する．エラーが出たら Cloudflare の Deployments 画面から公開中のバージョンと最新バージョンを確認する．更新後に問題が起きた場合も，Deployments 画面から以前のバージョンに戻せる．
 
@@ -103,9 +110,9 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
    - 変数名（Variable name）：`MESSAGES`
    - KV 名前空間：6-1 で作った `shigei-lab-messages`
    - 「デプロイ（Deploy）」
-3. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で最新の `worker.js` を公開する（Actions を設定する前は，Worker の「コードを編集」で貼り替えて「デプロイ」する）
+3. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で最新の `worker.js` を公開する
 
-無料枠は，書き込みが1日1000回まで（お問い合わせ1件で2回使う）．送られた内容には名前とメールアドレスが入るので，返信し終えて要らなくなったものは編集画面で削除する．
+無料枠は，書き込みが1日1000回まで（お問い合わせ1件で1回使う．受け付ける件数は 9 の上限で1日100件まで）．送られた内容には名前とメールアドレスが入るので，返信し終えて要らなくなったものは編集画面で削除する．
 
 ### 7. ログインIDとパスワードでログインできるようにする（Workers KV．無料）
 GitHub のアカウントがない人も，ログインIDとパスワードで編集画面に入れるようにする．保存は，この Worker が「研究室用の GitHub の鍵」を使って代わりに行う（ブラウザには鍵を渡さない）．
@@ -123,7 +130,7 @@ GitHub のアカウントがない人も，ログインIDとパスワードで�
    - `GITHUB_TOKEN`（種類：Secret）：7-1 でコピーした鍵
    - `GITHUB_TOKEN_EXPIRES`（種類：Text）：鍵の期限の日付（例：`2027-12-24`）．30日前からダッシュボードに知らせが出る
    - `SETUP_CODE`（種類：Secret）：最初の管理者を作るときの合言葉．自分で決めた20文字ほどの文字（例：言葉を4つつなげたもの）
-4. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
+4. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で最新の `worker.js` を公開する
 5. 最初の管理者を作る
    - 編集画面（https://pyonp4.github.io/shigei-lab/admin/ ）を開くと「まだ管理者がいません．最初の設定から…」と出るので，「最初の設定」を押す
    - 3 で決めた `SETUP_CODE`，自分のログインID・表示名・パスワード（12文字以上）を入れる
@@ -154,7 +161,7 @@ GitHub のアカウントがない人も，ログインIDとパスワードで�
 | `TURNSTILE_SECRET_KEY` | **シークレット（Secret）** | 8-2 の Secret key |
 | `TURNSTILE_HOSTNAMES` | テキスト | （なくてもよい）フォームを置いてよいホスト名（カンマ区切り）．入れないときは `pyonp4.github.io` |
 
-5. Worker の「コードを編集」で，`worker.js` の新しい中身に貼り替えて「デプロイ」
+5. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で最新の `worker.js` を公開する
 6. 公開サイトのお問い合わせページから1件送り，編集画面の「お問い合わせ」に届くことを確かめる
 
 `TURNSTILE_ALLOW_TEST_KEYS` は手元で試すときだけのもの．**本番の Worker には入れない**（入れると，誰でも手に入るテスト用の鍵で確認を通れてしまう）．
@@ -164,6 +171,27 @@ GitHub のアカウントがない人も，ログインIDとパスワードで�
 - Turnstile のウィジェットの「ホスト名の管理（Hostname Management）」
 - Worker の `TURNSTILE_HOSTNAMES`
 - Worker の `ALLOWED_RETURN`（お問い合わせも，ここに書いたサイトのページからだけ受け付ける）
+
+### 9. お問い合わせの送りすぎを止める（Rate Limiting と Durable Objects．無料）
+自動で大量に送られても，保管庫（KV）の無料枠を使い切らないようにする．どれも `wrangler.production.toml` に書いてあり，GitHub Actions のデプロイで入る（Cloudflare の画面での設定は要らない）．
+
+| 仕組み | 名前 | 決まり |
+|---|---|---|
+| 送る試みの制限 | `CONTACT_TRY` | 同じ送信元（IP）から1分に5回まで．超えたものは Siteverify も KV も使わずに断る |
+| 送信の制限 | `CONTACT_SEND` | 同じ送信元から，ロボット対策に通った送信を1分に1回まで |
+| 1日の受付件数 | `CONTACT_QUOTA` | サイト全体で1日100件まで．日付は UTC（日本時間の9時）で切り替わる |
+
+- 断ったときは 429 を返し，サイトには「1分ほどたってから」または「日本時間の9時に再開します」と，メールでの問い合わせを日英で案内する．入力した内容は消えない．
+- 送信元ごとの回数を変えるときは，`wrangler.production.toml` の `[[ratelimits]]` の `limit`（回数）と `period`（10 か 60 秒）を書き換えて `main` に入れ，デプロイする．
+- 1日の上限は，Worker の「変数とシークレット」に `CONTACT_DAILY_LIMIT`（種類：Text，1〜10000）を入れると変えられる．入れないときは100．
+- 1日の受付件数は，SQLite の Durable Object（`ContactQuota`）1つで数える．Worker が入れ替わっても消えず，同時に送られても上限を超えない．枠をとった後で保存に失敗しても枠は戻さない（やり直しで書き込みが増えすぎないように）．同じ確認の印（トークン）を2回使ったものもここで断る．
+- 送信元ごとの制限は，Cloudflare の拠点ごとに数えるおおよそのもの．大学のネットワークのように同じ IP を使う人どうしは枠を分け合うので，同じ建物から1分以内に2人が送ると，2人目は1分待つことになる．
+- どれかの仕組みにつながらないときは，保存せずに断る（「準備がまだです」または「いまは受け付けられません」）．
+
+無料枠の内訳（1日）：
+- KV の書き込み：受け付け1件で1回（100件なら100回）．これとは別に，編集画面で既読にする・削除する・ログインするなどでも使う（上限は1日1000回）．
+- Durable Objects：受け付け1件で，リクエスト1回と SQLite の書き込み数行．無料枠（リクエスト10万回，書き込み10万行）に十分収まる．
+- Rate Limiting：KV も Durable Objects も使わない．
 
 ## 手元で試す（お問い合わせフォーム）
 自分のパソコンの中で Worker を動かし，フォームから送ってみる．Cloudflare へのログインは要らない．保管庫も手元の仮のもの（`auth-worker/.wrangler/`）になり，本番のお問い合わせには入らない．確認欄には Cloudflare 公式のテスト用の鍵を使う．
@@ -225,6 +253,11 @@ node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 - ログインで「ID とパスワードのログインの準備（ACCOUNTS）がまだです」：バインディングの変数名が `ACCOUNTS`（大文字）になっているか，貼り替えた後に「デプロイ」したか確かめる
 - 保存で「GitHub に保存する鍵（GITHUB_TOKEN）がまだ入っていません」「研究室用の GitHub の鍵が切れているか間違っています」：7-1 の手順で鍵を作り直し，`GITHUB_TOKEN` と `GITHUB_TOKEN_EXPIRES` を入れ直す
 - 保存で「Resource not accessible by personal access token」：鍵の Permissions で Contents が「Read and write」になっているか確かめる
+- フォームで送ると「続けて送られました」と出る：同じ送信元から1分に2件目を送った．1分待てば送れる（9）
+- フォームに「今日のお問い合わせの受け付けは終わりました」と出る：1日の上限（9）に達した．日本時間の9時に再開する．よく起きるなら，編集画面の「お問い合わせ」に届いたものがいたずらでないか確かめ，`CONTACT_DAILY_LIMIT` を見直す
+- お問い合わせで「準備がまだです」（501）が出る：Cloudflare の画面の「コードを編集」で貼り替えた可能性がある．GitHub Actions の「Cloudflare Worker のデプロイ」をもう一度実行する
+- デプロイで KV の ID についてのエラーが出る：`wrangler.production.toml` の `MESSAGES_KV_ID`・`ACCOUNTS_KV_ID` を，Cloudflare の「Workers KV」の一覧にある ID に書き換えたか確かめる
+- デプロイで「Authentication error」や権限のエラーが出る：`CLOUDFLARE_API_TOKEN` の権限に「アカウント → Workers Scripts → 編集」があるか確かめる．KV についての権限のエラーなら，同じトークンに「アカウント → Workers KV Storage → 編集」を足す
 - ログインで「Error 1102」（Worker の計算時間が長すぎる）が出る：`PBKDF2_ITER`（種類：Text）に `50000` を入れてデプロイし，もう一度試す（パスワードは次のログインで自動的に作り直される）
 - 管理者が全員パスワードを忘れた：`SETUP_CODE` を入れ直しても，管理者が残っていると最初の設定は使えない．Cloudflare の「Workers KV」→ `shigei-lab-accounts` で，管理者の `user:<ログインID>` を削除してから，7-5 をやり直す
 - 研究室用の鍵が漏れたかもしれないとき：GitHub の「Fine-grained tokens」でその鍵を削除（Revoke）し，新しい鍵を作って `GITHUB_TOKEN` を入れ替える
@@ -234,7 +267,7 @@ node --test auth-worker/worker.test.mjs scripts/contact-form.test.mjs
 - ログインで受け取る合言葉（アクセストークン）は，編集画面のタブを閉じると消える（ブラウザの sessionStorage にだけ置く）
 - 合言葉は URL の `#` の後ろで渡すので，サーバーの記録に残らない
 - 戻り先は `ALLOWED_RETURN` の場所だけに限る．ログインの途中で別の画面から始まったものは受け付けない
-- お問い合わせ（`/messages`）も，リポジトリに保存できる人の合言葉を持っているときだけ読める．フォームからの受け付け（`/contact`）は，`ALLOWED_RETURN` と同じサイトのページからだけ受け付け，同じところから1分に1回までにする
+- お問い合わせ（`/messages`）も，リポジトリに保存できる人の合言葉を持っているときだけ読める．フォームからの受け付け（`/contact`）は，`ALLOWED_RETURN` と同じサイトのページからだけ受け付け，同じところから1分に1回まで，サイト全体で1日100件までにする（9）
 - お問い合わせは，入力の形（文字の種類・長さ・メールアドレス）と，Turnstile の確認の結果（本物か，期限内で未使用か，許可したホスト名のお問い合わせフォームで作られたものか）を確かめてから保管庫に入れる．どれかが合わないもの，Cloudflare に確かめられないものは，保管庫に何も書かずに断る
 - Turnstile の Secret key は Worker の Secret にだけ置く．サイトに書くのは公開してよいサイトキーだけ
 - ID とパスワードのログイン：パスワードはそのまま保存せず，PBKDF2（SHA-256，10万回）で混ぜたものだけを KV に置く．同じ ID で5回続けて間違えると15分ロック，同じところ（IP）からは15分に20回まで．ID がないときも，パスワードが違うときと同じ答え・同じ時間にして，ID があるかどうかを分からなくしている

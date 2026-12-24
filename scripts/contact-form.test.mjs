@@ -127,6 +127,27 @@ test("Worker が認証を断った後も入力を残してリセットする", a
   assert.equal(page.form.elements.message.value, values.message);
 });
 
+// 送りすぎ・受付の上限・受け付けられないときは，入力を残して日英で案内する（メールの案内つき）
+const limitCases = [
+  ["too_many", 429, /1分ほどたってから.*メールアドレスへ/, /about a minute.*email address/],
+  ["daily_limit", 429, /今日のお問い合わせの受け付けは終わりました．日本時間の9時に再開します．.*メールアドレスへ/, /today's limit.*9:00 JST.*email address/],
+  ["unavailable", 503, /送信できませんでした．.*メールアドレスへ/, /could not be sent.*email address/],
+];
+for (const [error, status, ja, en] of limitCases) {
+  for (const lang of ["ja", "en"]) {
+    test(`${error}（${status}）のとき，入力を残して案内する（${lang}）`, async () => {
+      const page = setup({ lang });
+      page.respond(() => Response.json({ error, retryAfter: 60 }, { status }));
+      page.options.callback("token");
+      await page.submit();
+      assert.match(page.status.textContent, lang === "ja" ? ja : en);
+      assert.equal(page.form.elements.message.value, values.message);
+      assert.equal(page.fieldset.disabled, false);
+      assert.equal(page.resets, 1);
+    });
+  }
+}
+
 test("認証のリセット自体が失敗しても送信結果を維持する", async () => {
   const page = setup({ resetWidget: () => { throw new Error("Reset failed"); } });
   page.options.callback("used-token");

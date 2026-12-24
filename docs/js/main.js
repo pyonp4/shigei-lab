@@ -580,8 +580,11 @@ function setupContactForm() {
       if (res.ok) {
         form.reset();
         setStatus(t("送信しました．お問い合わせありがとうございます．内容を確かめて，入力されたメールアドレスに返信します．\n※数日かかることがあります", "Your message has been sent. Thank you. We will reply to the email address you entered.\n* It may take a few days."), "ok");
+      } else if (data.error === "daily_limit") {
+        // サイト全体の1日の受付件数の上限に達した（日本時間の9時に再開する）
+        setStatus(t("申し訳ありません．今日のお問い合わせの受け付けは終わりました．日本時間の9時に再開します．お急ぎの場合は，" + MAIL_HINT[0], "Sorry, we have reached today's limit for online enquiries. The form will reopen at 9:00 JST. If your enquiry is urgent, please " + MAIL_HINT[1]), "error");
       } else if (res.status === 429) {
-        setStatus(t("続けて送られました．1分ほどたってから，もう一度送ってください．", "Please wait about a minute before sending again."), "error");
+        setStatus(t("続けて送られました．1分ほどたってから，もう一度送ってください．うまくいかないときは，" + MAIL_HINT[0], "Please wait about a minute before sending again. If it still does not work, please " + MAIL_HINT[1]), "error");
       } else if (data.error === "captcha") {
         setStatus(t("ロボットではないことの確認ができませんでした．送信ボタンの上の確認がもう一度済んでから，送り直してください．うまくいかないときは，" + MAIL_HINT[0], "Verification failed. Please wait for the check above the Send button to finish again, then resend. If it does not work, " + MAIL_HINT[1]), "error");
       } else if (data.error === "invalid" && Array.isArray(data.fields)) {

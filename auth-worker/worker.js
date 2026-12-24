@@ -31,6 +31,13 @@
 //   TURNSTILE_SECRET_KEY      … Turnstile のウィジェットの Secret key（種類は Secret にする）．ないときは受け付けない
 //   TURNSTILE_HOSTNAMES       … （なくてもよい）フォームを置いてよいホスト名（カンマ区切り）．入れないときは pyonp4.github.io
 //   TURNSTILE_ALLOW_TEST_KEYS … 手元で試すときだけ 1 にする（公式のテスト用キーの結果を通す）．本番では入れない
+//
+// お問い合わせの送りすぎを止める仕組み．どれも auth-worker/wrangler.production.toml に書いてあり，
+// GitHub Actions の「Cloudflare Worker のデプロイ」で入る（Cloudflare の画面では作れない）．ないときは受け付けない
+//   CONTACT_TRY    … 同じ送信元から送る試みを 1分に5回まで（Rate Limiting）
+//   CONTACT_SEND   … 同じ送信元から，ロボット対策に通った送信を 1分に1回まで（Rate Limiting）
+//   CONTACT_QUOTA  … サイト全体の 1日の受付件数を数える（Durable Object，下の ContactQuota）
+//   CONTACT_DAILY_LIMIT … （なくてもよい）1日に受け付ける件数．入れないときは 100．日付は UTC（日本時間の9時に切り替わる）
 
 const STATE_COOKIE = "shigei_lab_login";
 
@@ -321,7 +328,15 @@ async function contact(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (request.method !== "POST") return json(request, env, { error: "method" }, 405);
   if (!corsHeaders(request, env)["access-control-allow-origin"]) return json(request, env, { error: "origin", message: "このページからは送れません" }, 403);
-  if (!env.MESSAGES || !env.TURNSTILE_SECRET_KEY) return json(request, env, { error: "not_configured", message: "お問い合わせの受け付けの準備がまだです" }, 501);
+  if (!env.MESSAGES || !env.TURNSTILE_SECRET_KEY || !env.CONTACT_TRY || !env.CONTACT_SEND || !env.CONTACT_QUOTA) {
+    return json(request, env, { error: "not_configured", message: "お問い合わせの受け付けの準備がまだです" }, 501);
+  }
+
+  // 同じ送信元からの試みは 1分に5回まで．Siteverify や KV を使う前に止める
+  const ip = request.headers.get("cf-connecting-ip") || "";
+  const tried = await underLimit(env.CONTACT_TRY, ip);
+  if (tried === null) return contactUnavailable(request, env);
+  if (!tried) return contactTooMany(request, env);
 
   const text = await request.text();
   if (text.length > 20000) return json(request, env, { error: "too_long", message: "内容が長すぎます" }, 413);
@@ -346,22 +361,119 @@ async function contact(request, env) {
   if (bad.length) return json(request, env, { error: "invalid", fields: [...new Set(bad)], message: "入力に足りないところがあります" }, 400);
 
   // ロボット対策：Turnstile の合格の印（トークン）を Cloudflare に確かめる．通らないものは保存しない
-  const ip = request.headers.get("cf-connecting-ip") || "";
   const token = typeof body.token === "string" ? body.token : "";
   const verdict = token && token.length <= TURNSTILE_TOKEN_MAX ? await verifyTurnstile(token, ip, env) : "failed";
   if (verdict === "unavailable") return json(request, env, { error: "captcha_unavailable", message: "ロボットではないことを確かめられませんでした" }, 502);
   if (verdict !== "ok") return json(request, env, { error: "captcha", message: "ロボットではないことの確認ができませんでした．もう一度確認してから送ってください" }, 403);
 
-  // 同じところから続けて送られたものは，1分あける
-  const rateKey = `rate:${(await sha256(ip)).slice(0, 32)}`;
-  if (ip && (await env.MESSAGES.get(rateKey))) return json(request, env, { error: "too_many", message: "続けて送られました．1分ほどたってから送ってください" }, 429);
-  if (ip) await env.MESSAGES.put(rateKey, "1", { expirationTtl: 60 });
+  // 同じ送信元から，ロボット対策に通った送信は 1分に1回まで
+  const sent = await underLimit(env.CONTACT_SEND, ip);
+  if (sent === null) return contactUnavailable(request, env);
+  if (!sent) return contactTooMany(request, env);
+
+  // サイト全体の 1日の受付枠を1件分とる．同じトークンを2回使ったものもここで断る．
+  // 枠をとった後に保存に失敗しても，枠は戻さない（やり直しで書き込みが増えすぎないように）
+  const quota = await reserveQuota(env, await sha256(token));
+  if (!quota) return contactUnavailable(request, env);
+  if (quota.reason === "reused") return json(request, env, { error: "captcha", message: "ロボットではないことの確認ができませんでした．もう一度確認してから送ってください" }, 403);
+  if (!quota.ok) {
+    const retryAfter = Math.max(1, Math.ceil((quota.resetAt - Date.now()) / 1000));
+    return withRetry(json(request, env, { error: "daily_limit", retryAfter, resetAt: new Date(quota.resetAt).toISOString(), message: "今日の受け付けは終わりました．日本時間の9時に再開します" }, 429), retryAfter);
+  }
 
   const now = Date.now();
   const page = typeof body.page === "string" ? body.page.slice(0, 200) : "";
   const record = { ...m, at: new Date(now).toISOString(), lang: body.lang === "en" ? "en" : "ja", page, read: false };
   await env.MESSAGES.put(messageKey(now), JSON.stringify(record), { metadata: summary(record) });
   return json(request, env, { ok: true });
+}
+
+// 頻度制限（Rate Limiting）を1回分使う．true … まだ使える，false … 使いすぎ，null … 確かめられない（保存しない）
+// 制限は Cloudflare の拠点ごとに数えるおおよそのもの．同じ IP を使う人（大学のネットワークなど）は枠を分け合う
+// https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+async function underLimit(limiter, ip) {
+  try {
+    const { success } = await limiter.limit({ key: ip || "unknown" });
+    return success === true;
+  } catch {
+    return null;
+  }
+}
+
+const RETRY_SECONDS = 60;
+const withRetry = (res, seconds) => {
+  res.headers.set("retry-after", String(seconds));
+  return res;
+};
+const contactTooMany = (request, env) =>
+  withRetry(json(request, env, { error: "too_many", retryAfter: RETRY_SECONDS, message: "続けて送られました．1分ほどたってから送ってください" }, 429), RETRY_SECONDS);
+const contactUnavailable = (request, env) => json(request, env, { error: "unavailable", message: "いまは受け付けられません．メールで問い合わせてください" }, 503);
+
+const DAILY_LIMIT_DEFAULT = 100;
+const dailyLimit = (env) => {
+  const n = Number(env.CONTACT_DAILY_LIMIT);
+  return Number.isInteger(n) && n >= 1 && n <= 10000 ? n : DAILY_LIMIT_DEFAULT;
+};
+
+// サイト全体の受付枠を ContactQuota（1つだけ）に頼む．{ ok, reason, resetAt } か，頼めなかったときは null
+async function reserveQuota(env, tokenHash) {
+  try {
+    const stub = env.CONTACT_QUOTA.get(env.CONTACT_QUOTA.idFromName("site"));
+    const res = await stub.fetch("https://contact-quota/reserve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ limit: dailyLimit(env), token: tokenHash }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && typeof data.ok === "boolean" ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+// サイト全体の 1日の受付件数を数える Durable Object（SQLite に記録するので，Worker が入れ替わっても消えない）
+// 1つの Durable Object は1件ずつ順に処理し，枠の確認と確保を1つのトランザクションで行うので，同時に送られても上限を超えない
+// 日付は Cloudflare の無料枠と同じく UTC で切り替える（日本時間の9時）
+const QUOTA_TOKEN_TTL = 10 * 60 * 1000; // Turnstile のトークンは5分で切れるので，それより長く覚えておく
+export class ContactQuota {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, used INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS tokens (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL)");
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method !== "POST" || url.pathname !== "/reserve") return new Response("not found", { status: 404 });
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+    const limit = body?.limit;
+    const token = body?.token;
+    if (!Number.isInteger(limit) || limit < 1 || typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) {
+      return new Response("bad request", { status: 400 });
+    }
+    return Response.json(this.reserve(limit, token, Date.now()));
+  }
+
+  reserve(limit, token, now) {
+    const day = new Date(now).toISOString().slice(0, 10);
+    const resetAt = Date.parse(`${day}T00:00:00Z`) + 24 * 60 * 60 * 1000;
+    return this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM tokens WHERE expires <= ?", now);
+      if (this.sql.exec("SELECT hash FROM tokens WHERE hash = ?", token).toArray().length) return { ok: false, reason: "reused", resetAt };
+      const used = this.sql.exec("SELECT used FROM days WHERE day = ?", day).toArray()[0]?.used ?? 0;
+      if (used >= limit) return { ok: false, reason: "full", used, resetAt };
+      this.sql.exec("INSERT INTO days (day, used) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET used = used + 1", day);
+      this.sql.exec("INSERT INTO tokens (hash, expires) VALUES (?, ?)", token, now + QUOTA_TOKEN_TTL);
+      return { ok: true, used: used + 1, resetAt };
+    });
+  }
 }
 
 // Turnstile のトークンを Siteverify API で確かめる

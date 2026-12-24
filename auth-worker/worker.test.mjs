@@ -3,7 +3,8 @@
 // Cloudflare に送る代わりに fetch を差し替え，KV（MESSAGES）も書き込みを数えるだけの偽物にする
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import worker from "./worker.js";
+import { DatabaseSync } from "node:sqlite";
+import worker, { ContactQuota } from "./worker.js";
 
 const ORIGIN = "https://pyonp4.github.io";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -30,6 +31,64 @@ function fakeKV() {
   };
 }
 
+// 頻度制限（Rate Limiting）の偽物．キーごとに回数を数え，limit 回を超えたら断る（時間はたたない）
+function fakeLimiter(limit) {
+  const counts = new Map();
+  return {
+    counts,
+    broken: false,
+    async limit({ key }) {
+      if (this.broken) throw new Error("rate limit unavailable");
+      const n = (counts.get(key) || 0) + 1;
+      counts.set(key, n);
+      return { success: n <= limit };
+    },
+  };
+}
+
+// Durable Object の SQLite（ctx.storage.sql）を Node の SQLite で置き換える
+function fakeStorage(db = new DatabaseSync(":memory:")) {
+  return {
+    db,
+    sql: {
+      exec(query, ...params) {
+        const stmt = db.prepare(query);
+        const rows = /^\s*select/i.test(query) ? stmt.all(...params) : (stmt.run(...params), []);
+        return { toArray: () => rows };
+      },
+    },
+    transactionSync(fn) {
+      db.exec("BEGIN");
+      try {
+        const r = fn();
+        db.exec("COMMIT");
+        return r;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
+  };
+}
+
+// CONTACT_QUOTA の偽物．本物の ContactQuota を1つだけ作って，そこへ送る
+function fakeQuotaNamespace(storage = fakeStorage()) {
+  const ns = {
+    storage,
+    broken: false,
+    object: new ContactQuota({ storage }),
+    idFromName: (name) => name,
+    get: (id) => ({
+      fetch: async (url, init) => {
+        assert.equal(id, "site", "サイト全体で1つの Durable Object を使う");
+        if (ns.broken) throw new Error("durable object unavailable");
+        return ns.object.fetch(new Request(url, init));
+      },
+    }),
+  };
+  return ns;
+}
+
 let env;
 let siteverify; // Siteverify の代わりに返すもの（関数なら呼んだ結果）
 let siteverifyCalls;
@@ -40,6 +99,9 @@ beforeEach(() => {
     ALLOWED_RETURN: `${ORIGIN}/shigei-lab/admin/`,
     MESSAGES: fakeKV(),
     TURNSTILE_SECRET_KEY: "secret-for-test",
+    CONTACT_TRY: fakeLimiter(5),
+    CONTACT_SEND: fakeLimiter(1),
+    CONTACT_QUOTA: fakeQuotaNamespace(),
   };
   siteverify = { success: true, hostname: "pyonp4.github.io", action: "contact", "error-codes": [] };
   siteverifyCalls = [];
@@ -67,16 +129,16 @@ const goodBody = (extra = {}) => ({
   ...extra,
 });
 
-async function send(body, { origin = ORIGIN, raw } = {}) {
+async function send(body, { origin = ORIGIN, raw, ip = "203.0.113.1" } = {}) {
   const res = await worker.fetch(
     new Request("https://shigei-lab-auth.example.workers.dev/contact", {
       method: "POST",
-      headers: { origin, "content-type": "application/json", "cf-connecting-ip": "203.0.113.1" },
+      headers: { origin, "content-type": "application/json", "cf-connecting-ip": ip },
       body: raw ?? JSON.stringify(body),
     }),
     env
   );
-  return { status: res.status, data: await res.json() };
+  return { status: res.status, data: await res.json(), retryAfter: res.headers.get("retry-after") };
 }
 
 const messagePuts = () => env.MESSAGES.puts.filter((k) => k.startsWith("msg:"));
@@ -118,6 +180,12 @@ const rejects = [
   ["Secret key が違う", () => ((siteverify = { success: false, "error-codes": ["invalid-input-secret"] }), send(goodBody())), 502, "captcha_unavailable", true],
   ["Siteverify の内部エラー", () => ((siteverify = { success: false, "error-codes": ["internal-error"] }), send(goodBody())), 502, "captcha_unavailable", true],
   ["Secret key が設定されていない", () => (delete env.TURNSTILE_SECRET_KEY, send(goodBody())), 501, "not_configured", false],
+  ["試みの頻度制限（CONTACT_TRY）がつながっていない", () => (delete env.CONTACT_TRY, send(goodBody())), 501, "not_configured", false],
+  ["送信の頻度制限（CONTACT_SEND）がつながっていない", () => (delete env.CONTACT_SEND, send(goodBody())), 501, "not_configured", false],
+  ["1日の受付枠（CONTACT_QUOTA）がつながっていない", () => (delete env.CONTACT_QUOTA, send(goodBody())), 501, "not_configured", false],
+  ["試みの頻度制限が動かない", () => ((env.CONTACT_TRY.broken = true), send(goodBody())), 503, "unavailable", false],
+  ["送信の頻度制限が動かない", () => ((env.CONTACT_SEND.broken = true), send(goodBody())), 503, "unavailable", true],
+  ["1日の受付枠が動かない", () => ((env.CONTACT_QUOTA.broken = true), send(goodBody())), 503, "unavailable", true],
   ["名前が空", () => send(goodBody({ name: "  " })), 400, "invalid", false],
   ["名前が長すぎる", () => send(goodBody({ name: "あ".repeat(101) })), 400, "invalid", false],
   ["名前に改行", () => send(goodBody({ name: "太郎\n件名: 偽物" })), 400, "invalid", false],
@@ -176,11 +244,135 @@ test("TURNSTILE_HOSTNAMES で許可するホスト名を変えられる", async 
   assert.equal(messagePuts().length, 1);
 });
 
-test("続けて送られたものは 429 にし，2件目は保存しない", async () => {
+test("受け付けたときの KV への書き込みは，本文の1回だけ（頻度制限の記録は KV に書かない）", async () => {
   assert.equal((await send(goodBody())).status, 200);
-  const second = await send(goodBody());
-  assert.equal(second.status, 429);
+  assert.equal(env.MESSAGES.puts.length, 1);
   assert.equal(messagePuts().length, 1);
+});
+
+test("同じ送信元から続けて送られたもの（確認に通ったもの）は 429 にし，2件目は保存しない", async () => {
+  assert.equal((await send(goodBody({ token: "t1" }))).status, 200);
+  const second = await send(goodBody({ token: "t2" }));
+  assert.equal(second.status, 429);
+  assert.equal(second.data.error, "too_many");
+  assert.equal(second.data.retryAfter, 60);
+  assert.equal(second.retryAfter, "60");
+  assert.equal(messagePuts().length, 1);
+  // ほかの送信元からは送れる
+  assert.equal((await send(goodBody({ token: "t3" }), { ip: "198.51.100.7" })).status, 200);
+  assert.equal(messagePuts().length, 2);
+});
+
+test("同じ送信元からの試みは 1分に5回まで．6回目は Siteverify も KV も使わずに 429 にする", async () => {
+  for (let i = 0; i < 5; i++) await send(goodBody({ name: "" }));
+  const calls = siteverifyCalls.length;
+  const sixth = await send(goodBody());
+  assert.equal(sixth.status, 429);
+  assert.equal(sixth.data.error, "too_many");
+  assert.equal(siteverifyCalls.length, calls, "Siteverify まで進まない");
+  assert.deepEqual(env.MESSAGES.puts, []);
+});
+
+test("制限が解けたら（新しい1分になったら）また送れる", async () => {
+  assert.equal((await send(goodBody({ token: "t1" }))).status, 200);
+  assert.equal((await send(goodBody({ token: "t2" }))).status, 429);
+  env.CONTACT_SEND.counts.clear(); // 1分たったことにする
+  env.CONTACT_TRY.counts.clear();
+  assert.equal((await send(goodBody({ token: "t3" }))).status, 200);
+  assert.equal(messagePuts().length, 2);
+});
+
+test("サイト全体で 1日の上限（CONTACT_DAILY_LIMIT）を超えたら，別の送信元からでも 429 にして保存しない", async () => {
+  env.CONTACT_DAILY_LIMIT = "2";
+  assert.equal((await send(goodBody({ token: "a" }), { ip: "192.0.2.1" })).status, 200);
+  assert.equal((await send(goodBody({ token: "b" }), { ip: "192.0.2.2" })).status, 200);
+  const third = await send(goodBody({ token: "c" }), { ip: "192.0.2.3" });
+  assert.equal(third.status, 429);
+  assert.equal(third.data.error, "daily_limit");
+  assert.match(third.data.resetAt, /T00:00:00\.000Z$/, "UTC の0時（日本時間の9時）に再開する");
+  assert.ok(Number(third.retryAfter) >= 1 && Number(third.retryAfter) <= 86400);
+  assert.equal(messagePuts().length, 2);
+});
+
+test("CONTACT_DAILY_LIMIT がないか，おかしな値なら 100件", async () => {
+  for (const v of [undefined, "", "abc", "0", "-5", "1.5"]) {
+    env.CONTACT_DAILY_LIMIT = v;
+    env.CONTACT_QUOTA = fakeQuotaNamespace();
+    const db = env.CONTACT_QUOTA.storage.db;
+    db.exec("CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, used INTEGER NOT NULL)");
+    db.prepare("INSERT INTO days (day, used) VALUES (?, 99)").run(new Date().toISOString().slice(0, 10));
+    assert.equal((await send(goodBody({ token: `ok-${v}` }), { ip: `10.0.0.${String(v).length}` })).status, 200, `${v}：100件目は受け付ける`);
+    env.CONTACT_SEND.counts.clear();
+    assert.equal((await send(goodBody({ token: `ng-${v}` }), { ip: `10.1.0.${String(v).length}` })).status, 429, `${v}：101件目は断る`);
+  }
+});
+
+test("同じトークンを2回使ったものは，別の送信元からでも断る", async () => {
+  assert.equal((await send(goodBody({ token: "same" }), { ip: "192.0.2.1" })).status, 200);
+  const again = await send(goodBody({ token: "same" }), { ip: "192.0.2.2" });
+  assert.equal(again.status, 403);
+  assert.equal(again.data.error, "captcha");
+  assert.equal(messagePuts().length, 1);
+});
+
+test("同時にたくさん送られても，受け付けるのは上限まで", async () => {
+  env.CONTACT_DAILY_LIMIT = "3";
+  const results = await Promise.all(Array.from({ length: 10 }, (_, i) => send(goodBody({ token: `p${i}` }), { ip: `192.0.2.${i + 10}` })));
+  assert.equal(results.filter((r) => r.status === 200).length, 3);
+  assert.equal(results.filter((r) => r.status === 429).length, 7);
+  assert.equal(messagePuts().length, 3);
+});
+
+test("同じトークンで同時に送られても，受け付けるのは1件だけ", async () => {
+  const results = await Promise.all(Array.from({ length: 5 }, (_, i) => send(goodBody({ token: "dup" }), { ip: `192.0.2.${i + 30}` })));
+  assert.equal(results.filter((r) => r.status === 200).length, 1);
+  assert.equal(messagePuts().length, 1);
+});
+
+test("KV への保存に失敗しても，とった枠は戻さない", async () => {
+  env.CONTACT_DAILY_LIMIT = "1";
+  env.MESSAGES.put = async () => {
+    throw new Error("KV write failed");
+  };
+  await assert.rejects(send(goodBody({ token: "x1" })));
+  env.MESSAGES = fakeKV();
+  const retry = await send(goodBody({ token: "x2" }), { ip: "192.0.2.99" });
+  assert.equal(retry.status, 429);
+  assert.equal(retry.data.error, "daily_limit");
+});
+
+test("ContactQuota：日付（UTC）が変わると受付を再開し，古いトークンの記録は消す", () => {
+  const storage = fakeStorage();
+  const quota = new ContactQuota({ storage });
+  const h = (c) => c.repeat(64);
+  const day1 = Date.parse("2026-12-24T14:59:00Z"); // 日本時間 23:59
+  assert.equal(quota.reserve(1, h("a"), day1).ok, true);
+  const full = quota.reserve(1, h("b"), day1 + 1000);
+  assert.equal(full.ok, false);
+  assert.equal(full.reason, "full");
+  assert.equal(full.resetAt, Date.parse("2026-12-25T00:00:00Z"));
+  assert.equal(quota.reserve(5, h("a"), day1 + 5 * 60 * 1000).reason, "reused", "10分以内の同じトークンは断る");
+  assert.equal(quota.reserve(1, h("c"), Date.parse("2026-12-25T00:00:01Z")).ok, true, "日本時間の9時を過ぎたら受け付ける");
+  const later = Date.parse("2026-12-25T00:05:00Z"); // a・b は切れている，c はまだ切れていない
+  quota.reserve(5, h("d"), later);
+  const tokens = storage.db.prepare("SELECT hash FROM tokens").all().map((r) => r.hash[0]);
+  assert.deepEqual(tokens.sort(), ["c", "d"], "期限の切れたトークンは消す");
+});
+
+test("ContactQuota：作り直しても（Worker が入れ替わっても）その日の件数を覚えている", () => {
+  const storage = fakeStorage();
+  const now = Date.parse("2026-12-24T03:00:00Z");
+  assert.equal(new ContactQuota({ storage }).reserve(2, "1".repeat(64), now).ok, true);
+  assert.equal(new ContactQuota({ storage }).reserve(2, "2".repeat(64), now).ok, true);
+  assert.equal(new ContactQuota({ storage }).reserve(2, "3".repeat(64), now).reason, "full");
+});
+
+test("ContactQuota：おかしな頼み方は断る", async () => {
+  const quota = new ContactQuota({ storage: fakeStorage() });
+  const post = (body) => quota.fetch(new Request("https://contact-quota/reserve", { method: "POST", body: JSON.stringify(body) }));
+  assert.equal((await post({ limit: 0, token: "a".repeat(64) })).status, 400);
+  assert.equal((await post({ limit: 3, token: "short" })).status, 400);
+  assert.equal((await quota.fetch(new Request("https://contact-quota/other", { method: "POST" }))).status, 404);
 });
 
 test("保存する内容は，送られた欄だけ（トークンは保存しない）", async () => {

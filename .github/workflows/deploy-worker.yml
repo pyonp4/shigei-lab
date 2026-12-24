@@ -14,7 +14,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     environment:
       name: cloudflare-production
       url: https://shigei-lab-auth.shigei-pluto.workers.dev
@@ -24,11 +24,22 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Worker の構文を確認する
         run: node --check auth-worker/worker.js
 
-      - name: Worker をデプロイする
+      - name: Worker のテストを動かす
+        run: node --test auth-worker/worker.test.mjs
+
+      - name: 保管庫（KV）の ID が入っているか確かめる
+        shell: bash
+        run: |
+          if grep -nE 'id = "(MESSAGES|ACCOUNTS)_KV_ID"' auth-worker/wrangler.production.toml; then
+            echo "::error::auth-worker/wrangler.production.toml に保管庫（KV）の ID を入れてください（README を参照）"
+            exit 1
+          fi
+
+      - name: 公開中のバージョンを確かめる
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -57,23 +68,20 @@ jobs:
             echo "::error::Cloudflare で一つのバージョンが100%公開されていることを確認してください"
             exit 1
           fi
-          latest_url="$api/workers/$worker/versions/latest"
-          latest_version=$(cloudflare "$latest_url" | jq -er '.id')
+          latest_version=$(cloudflare "$api/workers/$worker/versions/latest" | jq -er '.id')
           if [[ "$active_version" != "$latest_version" ]]; then
             echo "::error::Cloudflare の最新バージョンが未公開です。公開中のバージョンと設定を確認してください"
             exit 1
           fi
 
-          # JSON Merge Patch でコードを差し替える．省略した秘密情報・変数・KV などの設定は引き継がれる．
-          payload=$(jq -n --rawfile code auth-worker/worker.js --arg commit "$GITHUB_SHA" '{
-            main_module: "worker.js",
-            modules: [{
-              name: "worker.js",
-              content_type: "application/javascript+module",
-              content_base64: ($code | @base64)
-            }],
-            annotations: {"workers/message": ("GitHub Actions: " + $commit)}
-          }')
-          version=$(cloudflare --request PATCH --header "Content-Type: application/json" \
-            --data-binary "$payload" "$latest_url?deploy=true" | jq -er '.id')
-          echo "デプロイしたバージョン: $version"
+      # wrangler.production.toml の設定でデプロイする．
+      # 頻度制限（Rate Limiting）と Durable Object は，コードの差し替えだけでは作れないため wrangler を使う．
+      # 鍵（Secret）と文字の変数（keep_vars）は Cloudflare に入っているものが残る．
+      - name: Worker をデプロイする
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+        shell: bash
+        run: |
+          npx --yes wrangler@4.172.1 deploy --config auth-worker/wrangler.production.toml --message "GitHub Actions: $GITHUB_SHA"
