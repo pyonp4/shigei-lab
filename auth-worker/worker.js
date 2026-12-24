@@ -68,10 +68,15 @@ const allowedReturns = (env) =>
 // 戻り先が許可した編集画面の中かどうか
 const isAllowedReturn = (env, ret) => allowedReturns(env).some((base) => ret === base || ret.startsWith(base));
 
+// Worker が返す HTML は，この短いお知らせだけ．スクリプトも外の読み込みも使わないので，CSP ですべて止める（#100）
+const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const page = (message, status = 400) =>
   new Response(
     `<!doctype html><meta charset="utf-8"><title>ログイン</title><p style="font-family:sans-serif">${message}</p>`,
-    { status, headers: { "content-type": "text/html; charset=utf-8" } }
+    {
+      status,
+      headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff" },
+    }
   );
 
 function login(url, env) {

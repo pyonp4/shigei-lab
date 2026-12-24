@@ -29,7 +29,9 @@ const escapeHtml = (text) =>
   String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 // リンク先に使えるのは http(s):// と、サイト内のファイル名（news-detail.html?id=… など）だけ
-const isSafeUrl = (url) => /^https?:\/\//i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url);
+// 制御文字・空白を含むものは使わない（ブラウザは先頭の制御文字を読み飛ばすので，"\x01javascript:…" が javascript: として動いてしまう）
+const isSafeUrl = (url) =>
+  !/[\u0000-\u0020\u007f-\u009f]/.test(url) && (/^https?:\/\//i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url));
 
 // [文字](URL) をリンクにする。http から始まる URL は新しいタブで開く外部リンクにする
 const formatNewsTitle = (text) =>

@@ -689,3 +689,14 @@ test("ログイン中の人（/auth/me）に「お問い合わせ担当」かど
   assert.equal(res.data.user.inbox, true);
   assert.ok(!("hash" in res.data.user) && !("salt" in res.data.user));
 });
+
+test("Worker が返すお知らせの HTML には，すべてを止める CSP が付く（#100）", async () => {
+  const res = await worker.fetch(new Request("https://w.example/login?return=https://evil.example/"), {});
+  assert.equal(res.status, 400);
+  assert.match(res.headers.get("content-type"), /text\/html/);
+  const csp = res.headers.get("content-security-policy");
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.doesNotMatch(csp, /script-src/);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+});
