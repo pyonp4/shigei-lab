@@ -172,6 +172,8 @@ export const BODY_CLASSES = { ul: ["point-list"], ol: ["point-list"], div: ["poi
 // 図の画像は images/research…/ の中のものだけ
 export const BODY_IMAGE = /^images\/research[\w-]*\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:png|jpe?g|gif|webp|svg)$/i;
 export const isSafeHref = (href) => /^(https?:\/\/|mailto:)\S+$/i.test(href) || /^([\w-]+\.html)?(#[\w-]*)?$/.test(href) && href !== "";
+// Markdown の決まりでは「**太字：**説明」のように記号のすぐ後で太字を終えると太字にならないので，残った ** の組も太字にする
+export const LEFT_BOLD = /\*\*(?=\S)([^*\n]*?\S)\*\*/g;
 // 本文の画像の場所をそろえる（先頭の / や docs/ を外す）
 export const bodyImageSrc = (src) => String(src || "").trim().replace(/^\/+/, "").replace(/^docs\//, "");
 
