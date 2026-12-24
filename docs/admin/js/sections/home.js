@@ -18,6 +18,7 @@ export async function render(main, ctx) {
   // 読み込みは同時に始め，届いたところから表示する
   const news = readFile("docs/data/news.json").then((f) => (JSON.parse(f.text).items || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)));
   const members = listDir("content/members").then((files) => files.filter((f) => f.name.endsWith(".md")).length);
+  const research = listDir("content/research").then((files) => files.filter((f) => f.name.endsWith(".md")).length);
   const careers = readFile("content/careers.yml").then((f) => parse(f.text)?.periods || []);
   const events = readFile("content/events.yml").then((f) => parse(f.text) || {});
   const runs = latestRuns();
@@ -247,6 +248,7 @@ export async function render(main, ctx) {
   };
   card("#/news", "news", "ラボニュース", news, (items) => [`${fmt(items.length)}件`, items[0] ? `新しいもの：${items[0].date.replaceAll("-", ".")}` : ""]);
   card("#/members", "people", "メンバー", members, (n) => [`${fmt(n)}人`, "役職・学年ごとに並び替え"]);
+  card("#/research", "flask", "研究", research, (n) => [`${fmt(n)}件`, "研究ページ・研究紹介ページのカード"]);
   card("#/careers", "briefcase", "就職先", careers, (periods) => [
     `${fmt(periods.reduce((a, p) => a + (p.companies?.length || 0), 0))}社`,
     `${periods.length}つの期間`,

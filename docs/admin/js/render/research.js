@@ -32,6 +32,15 @@ export function normalizeResearch(d, file, where, errors) {
     }
     return value.trim();
   };
+  // 書かなくてもよい文字列の項目
+  const opt = (value, field) => {
+    if (value === undefined || value === null) return "";
+    if (typeof value !== "string") {
+      errors.push(`${where}: ${field} は文字列にしてください`);
+      return "";
+    }
+    return value.trim();
+  };
   const r = {
     file,
     path: `content/research/${file}`,
@@ -45,6 +54,17 @@ export function normalizeResearch(d, file, where, errors) {
     title_en: need(data.title_en, "title_en"),
     researcher_ja: need(data.researcher_ja, "researcher_ja"),
     researcher_en: need(data.researcher_en, "researcher_en"),
+    // 研究ページの中身（#94）
+    subtitle_en: opt(data.subtitle_en, "subtitle_en"),
+    short_ja: toSitePunctuation(opt(data.short_ja, "short_ja")),
+    short_en: opt(data.short_en, "short_en"),
+    description: toSitePunctuation(opt(data.description, "description")),
+    lead_ja: toSitePunctuation(need(data.lead_ja, "lead_ja")),
+    lead_en: need(data.lead_en, "lead_en"),
+    keywords_ja: toSitePunctuation(opt(data.keywords_ja, "keywords_ja")),
+    keywords_en: opt(data.keywords_en, "keywords_en"),
+    body_ja: need(data.body_ja, "body_ja"),
+    body_en: opt(data.body_en, "body_en"),
     card: {},
   };
   if (r.page && !/^[\w-]+\.html$/.test(r.page)) errors.push(`${where}: page は HTML のファイル名にしてください`);
@@ -63,6 +83,10 @@ export function normalizeResearch(d, file, where, errors) {
     summary_ja: toSitePunctuation(need(card.summary_ja, "card.summary_ja")),
     summary_en: need(card.summary_en, "card.summary_en"),
   };
+  // 書いていないときに代わりに使うもの
+  r.short_ja ||= r.card.title_ja;
+  r.short_en ||= r.card.title_en;
+  r.description ||= r.card.summary_ja;
   const image = r.card.image;
   if (image && (!image.startsWith("images/") || image.includes("\\") || image.split("/").some((part) => part === "" || part === "." || part === ".."))) {
     errors.push(`${where}: card.image は images/ から始まる画像のパスにしてください`);
@@ -119,3 +143,107 @@ export const researchList = (list) =>
   [...list]
     .sort((a, b) => a.order - b.order || a.page.localeCompare(b.page))
     .map((r) => ({ page: r.page, title_ja: r.title_ja, title_en: r.title_en, category: r.category, order: r.order, hidden: r.hidden }));
+
+// ===== 研究ページの本文（Markdown）=====
+// 本文は Markdown で書く．Markdown で書けない次の部分だけ，決まった HTML を書いてよい（ほかの HTML はエラーにする）
+//   <div class="point-list">（空行）箇条書き（空行）</div> … 枠線の付いた箇条書き（中の箇条書きに point-list が付く）
+//   <ul class="point-list">・<ol class="point-list"> … 同じもの（HTML で書くとき）
+//   <div class="lead-box"> … 冒頭の要約と同じ紺色の枠
+//   <figure>・<figcaption>・<img> … 図と図の説明（Markdown の ![説明](images/research1/fig1.png "図の説明") でも書ける）
+//   lang="en"（<span>・<p>・<li>）… 日本語の本文の中の英語の文（研究業績の英語の文献など）
+//   <span class="nowrap"> … 途中で改行しない文字
+// 確かめ方は build（scripts/build-research.mjs）と編集画面（render/research-body.js）で同じ
+export const BODY_TAGS = ["p", "br", "strong", "b", "em", "i", "u", "s", "del", "mark", "code", "a", "ul", "ol", "li",
+  "h1", "h2", "h3", "h4", "blockquote", "table", "thead", "tbody", "tr", "th", "td", "figure", "figcaption", "img", "div", "span", "sup", "sub"];
+// タグごとに使ってよい属性（class と lang は下の BODY_CLASSES・BODY_LANG で確かめる）
+export const BODY_ATTRS = {
+  a: ["href", "title"],
+  img: ["src", "alt", "title", "width", "height"],
+  ol: ["start", "class"],
+  ul: ["class"],
+  div: ["class"],
+  span: ["class", "lang"],
+  p: ["lang"],
+  li: ["lang"],
+  th: ["align"],
+  td: ["align"],
+};
+export const BODY_CLASSES = { ul: ["point-list"], ol: ["point-list"], div: ["point-list", "lead-box"], span: ["nowrap"] };
+// 図の画像は images/research…/ の中のものだけ
+export const BODY_IMAGE = /^images\/research[\w-]*\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:png|jpe?g|gif|webp|svg)$/i;
+export const isSafeHref = (href) => /^(https?:\/\/|mailto:)\S+$/i.test(href) || /^([\w-]+\.html)?(#[\w-]*)?$/.test(href) && href !== "";
+// Markdown の決まりでは「**太字：**説明」のように記号のすぐ後で太字を終えると太字にならないので，残った ** の組も太字にする
+export const LEFT_BOLD = /\*\*(?=\S)([^*\n]*?\S)\*\*/g;
+// 本文の画像の場所をそろえる（先頭の / や docs/ を外す）
+export const bodyImageSrc = (src) => String(src || "").trim().replace(/^\/+/, "").replace(/^docs\//, "");
+
+// 1つの要素を確かめて，問題があれば説明の配列を返す（tag：小文字のタグ名，attrs：{ 属性名: 値 }）
+export function checkBodyElement(tag, attrs) {
+  const problems = [];
+  if (!BODY_TAGS.includes(tag)) return [`<${tag}> は使えません`];
+  const allowed = BODY_ATTRS[tag] || [];
+  for (const [name, value] of Object.entries(attrs)) {
+    const v = String(value);
+    const bad = () => problems.push(`<${tag}> の ${name}="${v}" は使えません`);
+    if (!allowed.includes(name)) bad();
+    else if (name === "class") {
+      if (!(BODY_CLASSES[tag] || []).includes(v.trim())) bad();
+    } else if (name === "lang") {
+      if (v !== "en") bad();
+    } else if (name === "href") {
+      if (!isSafeHref(v.trim())) problems.push(`リンク先（${v}）は https:// から始まる URL か research1.html のようなファイル名にしてください`);
+    } else if (name === "src") {
+      const src = bodyImageSrc(v);
+      if (!BODY_IMAGE.test(src) || src.split("/").includes(".."))
+        problems.push(`画像（${v}）は images/research… の中の画像にしてください（編集画面からアップロードできます）`);
+    } else if (name === "start" || name === "width" || name === "height") {
+      if (!/^\d+$/.test(v)) bad();
+    } else if (name === "align") {
+      if (!["left", "right", "center"].includes(v)) bad();
+    }
+  }
+  if (tag === "div" && !attrs.class) problems.push(`<div> は class="point-list" か class="lead-box" を付けて使ってください`);
+  return problems;
+}
+
+// 研究ページの本文の欄（冒頭の要約・キーワード・本文）の HTML．bodyJa・bodyEn は本文を HTML にしたもの
+// 英語の本文は，本文全体を包む <div class="research-body"> の data-en に入れ，言語の切り替えでまるごと入れ替える（js/main.js）
+export function renderArticle(r, bodyJa, bodyEn) {
+  const lines = [`<div class="lead-box"${en(r.lead_en)}>${esc(r.lead_ja)}</div>`, ""];
+  if (r.keywords_ja || r.keywords_en) {
+    const ja = r.keywords_ja || r.keywords_en;
+    const enText = `<strong>Keywords:</strong><br>${esc(r.keywords_en || ja)}`;
+    lines.push(`<p data-en="${esc(enText)}"><strong>キーワード：</strong><br>${esc(ja)}</p>`, "");
+  }
+  lines.push(`<div class="research-body" data-en="${esc(bodyEn || bodyJa).replace(/\n/g, "&#10;")}">`, ...bodyJa.split("\n").map((l) => (l ? `  ${l}` : l)), `</div>`);
+  return lines.join("\n");
+}
+
+// ひな形（scripts/research-page.html）の {{…}} に入れるもの．article・side は HTML（行の頭の下げ方はひな形に合わせる）
+export function pageValues(r, article, sideLines) {
+  const cat = CATEGORIES[r.category] || CATEGORIES.vision;
+  const indent = (text, n) => text.split("\n").map((l) => (l ? " ".repeat(n) + l : l)).join("\n");
+  return {
+    notice: `このページは scripts/build-research.mjs が ${esc(r.path)} から自動で作る（直接書き換えない．編集画面の「研究」か ${esc(r.path)} を直す）`,
+    head_title_ja: esc(`${r.title_ja} | 重井研究室`),
+    head_title_en: esc(esc(`${r.subtitle_en || r.title_en} | Shigei Lab`)),
+    description: esc(r.description),
+    category: esc(r.category),
+    category_ja: esc(cat.ja),
+    category_en: esc(cat.en),
+    short_ja: esc(r.short_ja),
+    short_en: esc(esc(r.short_en)),
+    tag_ja: esc(r.tag_ja),
+    tag_en: esc(esc(r.tag_en)),
+    title_ja: esc(r.title_ja),
+    title_en: esc(esc(r.title_en)),
+    subtitle_en: esc(r.subtitle_en || r.title_en),
+    researcher_ja: esc(`担当：${r.researcher_ja}`),
+    researcher_en: esc(esc(`Researcher: ${r.researcher_en}`)),
+    article: indent(article, 10),
+    side: indent(sideLines.join("\n"), 12),
+  };
+}
+
+// ひな形に入れる
+export const fillTemplate = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (all, key) => (key in values ? values[key] : all));

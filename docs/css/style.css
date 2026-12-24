@@ -2697,6 +2697,11 @@ main .container {
   white-space: nowrap;
 }
 
+/* 途中で改行しない文字（研究ページの本文の <span class="nowrap"> など） */
+.nowrap {
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
   .apply-box {
     grid-template-columns: 1fr;

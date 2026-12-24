@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- このページは scripts/build-research.mjs が content/research/research6.md から自動で作る（直接書き換えない．編集画面の「研究」か content/research/research6.md を直す） -->
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
@@ -96,29 +97,23 @@
 
           <p data-en="&lt;strong&gt;Keywords:&lt;/strong&gt;&lt;br&gt;Machine Learning／Image Segmentation／YOLOv8-seg／Crack"><strong>キーワード：</strong><br>機械学習／画像セグメンテーション／YOLOv8-seg／ひび割れ</p>
 
-          <h2 data-en="Introduction">はじめに</h2>
-          <p data-en="Concrete structures such as bridges and tunnels deteriorate over the years, and cracks appear on their surfaces. Finding cracks early is important for using structures safely. At present, cracks are mainly inspected visually by people.">橋やトンネルなどのコンクリート構造物は，年月とともに劣化し，表面にひび割れが生じます．ひび割れを早く見つけることは，構造物を安全に使い続けるために大切です．現在，ひび割れの点検は主に，人が目で見て確かめる目視点検で行われています．</p>
-          <p data-en="However, visual inspection takes a great deal of effort and time. If AI could detect cracks in images, it is expected to reduce the effort and time of inspection and contribute to the efficient maintenance of infrastructure.">しかし，目視点検には多くの労力と時間がかかります．もし AI が画像からひび割れを検出できれば，点検にかかる労力と時間を減らし，インフラの効率的な維持管理に貢献できると期待されます．</p>
-
-          <h2 data-en="Crack Area Detection: Image Segmentation">ひび割れの領域検出：画像セグメンテーション</h2>
-          <p data-en="Cracks are thin lines with irregular shapes. This research therefore tackles &lt;strong&gt;image segmentation&lt;/strong&gt;: the task of examining an image pixel by pixel and deciding whether each pixel is part of a crack. As the AI model, we use &lt;strong&gt;YOLOv8-seg&lt;/strong&gt;, a model that can find objects in an image and cut out their shapes pixel by pixel.">ひび割れは，細く，形の決まっていない線です．そこで本研究では，画像を細かな点（画素）の単位で見て，それぞれの画素がひび割れかどうかを判別する<strong>画像セグメンテーション（Image Segmentation）</strong>に取り組んでいます．AI のモデルには，画像の中の物体を見つけ，その形を画素の単位で切り出せる <strong>YOLOv8-seg</strong> を用います．</p>
-          <figure>
-            <img src="images/research6/fig1.jpg" width="640" height="640" alt="コンクリート表面の写真．縦に走るひび割れが赤く着色され，crack と書かれた赤い枠で囲まれている．">
-            <figcaption data-en="Figure 1: An example of crack detection on a concrete surface by YOLOv8-seg. The red boxes and coloured areas show where the model predicted cracks.">図1：YOLOv8-seg によるコンクリート表面のひび割れ検出例．赤色の枠や着色部分は，モデルがひび割れと予測した箇所を示します．</figcaption>
-          </figure>
-
-          <h2 data-en="Research">研究内容</h2>
-          <p data-en="The aim of this research is to reduce missed and false detections of fine cracks by machine learning and improve detection accuracy. The research proceeds in two steps.">本研究では，機械学習による微細なひび割れの見逃しや誤検出を減らし，検出精度を向上させることを目的としています．本研究は，大きく2つの段階で行います．</p>
-          <ol class="point-list">
-            <li data-en="&lt;strong&gt;Training:&lt;/strong&gt; images of cracks are given to the AI, which learns the features of cracks."><strong>学習：</strong>ひび割れが写った画像を AI に与え，ひび割れの特徴を学ばせます．</li>
-            <li data-en="&lt;strong&gt;Detection and evaluation:&lt;/strong&gt; the AI detects cracks in test images not used for training, and its accuracy is evaluated."><strong>検出と評価：</strong>学習に使っていないテスト画像からひび割れを検出し，精度を評価します．</li>
-          </ol>
-
-          <h2 data-en="References">参考文献</h2>
-          <ol>
+          <div class="research-body" data-en="&lt;h2&gt;Introduction&lt;/h2&gt;&#10;&lt;p&gt;Concrete structures such as bridges and tunnels deteriorate over the years, and cracks appear on their surfaces. Finding cracks early is important for using structures safely. At present, cracks are mainly inspected visually by people.&lt;/p&gt;&#10;&lt;p&gt;However, visual inspection takes a great deal of effort and time. If AI could detect cracks in images, it is expected to reduce the effort and time of inspection and contribute to the efficient maintenance of infrastructure.&lt;/p&gt;&#10;&lt;h2&gt;Crack Area Detection: Image Segmentation&lt;/h2&gt;&#10;&lt;p&gt;Cracks are thin lines with irregular shapes. This research therefore tackles &lt;strong&gt;image segmentation&lt;/strong&gt;: the task of examining an image pixel by pixel and deciding whether each pixel is part of a crack. As the AI model, we use &lt;strong&gt;YOLOv8-seg&lt;/strong&gt;, a model that can find objects in an image and cut out their shapes pixel by pixel.&lt;/p&gt;&#10;&lt;figure&gt;&lt;img src=&quot;images/research6/fig1.jpg&quot; alt=&quot;Photo of a concrete surface. A vertical crack is coloured red and enclosed in a red box labelled “crack”.&quot; width=&quot;640&quot; height=&quot;640&quot;&gt;&lt;figcaption&gt;Figure 1: An example of crack detection on a concrete surface by YOLOv8-seg. The red boxes and coloured areas show where the model predicted cracks.&lt;/figcaption&gt;&lt;/figure&gt;&#10;&lt;h2&gt;Research&lt;/h2&gt;&#10;&lt;p&gt;The aim of this research is to reduce missed and false detections of fine cracks by machine learning and improve detection accuracy. The research proceeds in two steps.&lt;/p&gt;&#10;&lt;ol class=&quot;point-list&quot;&gt;&#10;&lt;li&gt;&lt;strong&gt;Training:&lt;/strong&gt; images of cracks are given to the AI, which learns the features of cracks.&lt;/li&gt;&#10;&lt;li&gt;&lt;strong&gt;Detection and evaluation:&lt;/strong&gt; the AI detects cracks in test images not used for training, and its accuracy is evaluated.&lt;/li&gt;&#10;&lt;/ol&gt;&lt;h2&gt;References&lt;/h2&gt;&#10;&lt;ol&gt;&#10;&lt;li&gt;川畑 琉皇，「深層学習によるひび割れ検出とひび割れ幅推定に関する研究」，鹿児島大学大学院理工学研究科 修士論文，2026年3月．&lt;/li&gt;&#10;&lt;/ol&gt;">
+            <h2>はじめに</h2>
+            <p>橋やトンネルなどのコンクリート構造物は，年月とともに劣化し，表面にひび割れが生じます．ひび割れを早く見つけることは，構造物を安全に使い続けるために大切です．現在，ひび割れの点検は主に，人が目で見て確かめる目視点検で行われています．</p>
+            <p>しかし，目視点検には多くの労力と時間がかかります．もし AI が画像からひび割れを検出できれば，点検にかかる労力と時間を減らし，インフラの効率的な維持管理に貢献できると期待されます．</p>
+            <h2>ひび割れの領域検出：画像セグメンテーション</h2>
+            <p>ひび割れは，細く，形の決まっていない線です．そこで本研究では，画像を細かな点（画素）の単位で見て，それぞれの画素がひび割れかどうかを判別する<strong>画像セグメンテーション（Image Segmentation）</strong>に取り組んでいます．AI のモデルには，画像の中の物体を見つけ，その形を画素の単位で切り出せる <strong>YOLOv8-seg</strong> を用います．</p>
+            <figure><img src="images/research6/fig1.jpg" alt="コンクリート表面の写真．縦に走るひび割れが赤く着色され，crack と書かれた赤い枠で囲まれている．" width="640" height="640"><figcaption>図1：YOLOv8-seg によるコンクリート表面のひび割れ検出例．赤色の枠や着色部分は，モデルがひび割れと予測した箇所を示します．</figcaption></figure>
+            <h2>研究内容</h2>
+            <p>本研究では，機械学習による微細なひび割れの見逃しや誤検出を減らし，検出精度を向上させることを目的としています．本研究は，大きく2つの段階で行います．</p>
+            <ol class="point-list">
+            <li><strong>学習：</strong>ひび割れが写った画像を AI に与え，ひび割れの特徴を学ばせます．</li>
+            <li><strong>検出と評価：</strong>学習に使っていないテスト画像からひび割れを検出し，精度を評価します．</li>
+            </ol><h2>参考文献</h2>
+            <ol>
             <li>川畑 琉皇，「深層学習によるひび割れ検出とひび割れ幅推定に関する研究」，鹿児島大学大学院理工学研究科 修士論文，2026年3月．</li>
-          </ol>
-
+            </ol>
+          </div>
           <div class="btn-row">
             <a class="btn btn--outline" href="index.html" data-en="← Back to home">← ホームへ戻る</a>
           </div>
@@ -128,7 +123,6 @@
         <aside class="research-side" aria-labelledby="research-side-title">
           <h2 class="research-side__title" id="research-side-title" data-en="Other research">他の研究</h2>
           <ul class="research-side__list">
-            <!-- research:side:start ここから research:side:end までは自動で作る（content/research/ を編集する．直接書き換えない） -->
             <li>
               <a href="research1.html">
                 <span class="research-side__tag" data-en="Medicine × AI">医療 × AI</span>
@@ -147,7 +141,6 @@
                 <span data-en="Data-Driven Modeling of Inductors">インダクタのデータ駆動モデリング</span>
               </a>
             </li>
-            <!-- research:side:end -->
           </ul>
           <h2 class="research-side__title" data-en="Browse by area">研究分野から探す</h2>
           <ul class="research-side__list">
