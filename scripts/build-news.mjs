@@ -87,7 +87,7 @@ const renderBody = (markdown, lang, where, errors) => {
       if (!path || !existsSync(path)) errors.push(`${where}: 画像（${src}）が見つかりません`);
       else {
         try {
-          size = sizeOf(path);
+          size = sizeOf(readFileSync(path));
         } catch (e) {
           errors.push(`${where}: ${src} を画像として読めません`);
         }

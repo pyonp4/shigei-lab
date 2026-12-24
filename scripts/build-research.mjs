@@ -90,7 +90,7 @@ for (const file of files) {
       errors.push(where + ": card.image（" + image + "）が見つかりません");
       continue;
     }
-    sizeOf(path);
+    sizeOf(readFileSync(path));
   } catch {
     errors.push(where + ": card.image（" + image + "）を画像として読み取れません");
   }
