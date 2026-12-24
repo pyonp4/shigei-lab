@@ -193,6 +193,67 @@ GitHub のアカウントがない人も，ログインIDとパスワードで�
 - Durable Objects：受け付け1件で，リクエスト1回と SQLite の書き込み数行．無料枠（リクエスト10万回，書き込み10万行）に十分収まる．
 - Rate Limiting：KV も Durable Objects も使わない．
 
+## 10. 見張り方と無料枠（運用）
+月額0円のまま続けるために，ときどき（月に1回ほど，またはお問い合わせが急に増えたとき）次を見る．
+
+### お問い合わせの記録（Workers Logs）
+Worker は，お問い合わせ1件ごとに，結果の理由を1行だけ Workers Logs に残す（無料プランで1日20万行まで，3日間残る）．名前・メールアドレス・本文・トークン・IP アドレス・鍵は残さない．
+
+見る場所：Cloudflare の「Workers & Pages」→ `shigei-lab-auth` →「Observability（可観測性）」→「Logs」（または「Events」）．`result` の値で絞り込んだり，`result` ごとに数えたりできる．
+
+| `result` | 意味 | 見たときにすること |
+|---|---|---|
+| `accepted` | 受け付けた（`used` はその日の何件目か，`limit` は上限） | なし |
+| `invalid` | 入力の誤り（`fields` はどの欄か．中身は残さない） | なし |
+| `captcha` | ロボット対策で不合格 | 急に増えたらロボットが来ている．断れているのでそのままでよい |
+| `token_reused` | 同じ確認の印（トークン）の2回目 | なし |
+| `honeypot`・`too_fast` | 隠し欄に入力がある，開いてすぐ送られた（ロボットらしいので，受け取ったふりをして捨てた） | なし |
+| `rate_try`・`rate_send` | 同じ送信元からの送りすぎ（9） | なし |
+| `daily_limit` | 1日の上限に達した（9） | よく出るなら，届いたものを確かめて `CONTACT_DAILY_LIMIT` を見直す |
+| `captcha_unavailable` | Cloudflare の Turnstile に確かめられない | 続くなら `TURNSTILE_SECRET_KEY` を確かめる（8） |
+| `limit_unavailable`・`quota_unavailable` | 頻度制限・1日の受付枠の仕組みが動かない | 続くなら Actions のデプロイをやり直す．Durable Objects の無料枠も確かめる |
+| `save_failed` | KV に保存できない | KV の無料枠（書き込み1日1000回）を使い切った可能性．日本時間の9時に戻る |
+| `not_configured` | 設定が足りない | Cloudflare の画面で貼り替えていないか確かめ，Actions のデプロイをやり直す |
+| `origin`・`bad_request`・`too_long`・`error` | ほかのサイトから，形のおかしいもの，予期しない失敗 | `error` が続くときだけ調べる |
+
+Worker 全体の呼び出し回数やエラーの数は，同じ画面の「Metrics（メトリクス）」で見られる．
+
+### 無料枠と，使い切ったときの動き
+無料枠は，どれも毎日 UTC の0時（日本時間の9時）に戻る．公開サイト（GitHub Pages）は Cloudflare を使っていないので，どれを使い切っても見られる．
+
+| 仕組み | 無料枠（1日） | 主な使い道 | 使い切ったとき |
+|---|---|---|---|
+| Workers | 呼び出し10万回，1回あたりの計算10ミリ秒 | ログイン・保存・アクセス解析・お問い合わせ | Worker が動かない．フォームは「送信できませんでした」とメールを案内する．編集画面には入れない |
+| Workers KV | 読み込み10万回，書き込み1000回 | お問い合わせの保存（1件で1回），ログイン（1回で4回ほど），保存（1回で1回ほど），既読・削除 | 書き込みを使い切ると，フォームは `save_failed` で断ってメールを案内する．ログインもできなくなる |
+| Durable Objects（SQLite） | リクエスト10万回，書き込み10万行 | 1日の受付件数（1件で1回，数行） | フォームは `quota_unavailable` で断ってメールを案内する |
+| Rate Limiting | 料金なし | 送信元ごとの制限 | ― |
+| Turnstile | 料金なし | ロボット対策 | ― |
+| Workers Logs | 20万行・3日間 | お問い合わせの記録 | 記録が残らないだけで，受け付けは続く |
+
+使っている量は，Cloudflare の「Workers & Pages」の一覧の右側（使用量），各 KV の「Metrics」，「Durable Objects」の `ContactQuota` の画面で見られる．1日100件の上限（9）があるので，お問い合わせだけで KV の書き込みを使い切ることはない．
+
+### 設定の一覧
+デプロイ（GitHub Actions）で変わるものと，Cloudflare の画面で入れて残しておくものがある．
+
+| 名前 | 種類 | 入れる場所 | 説明 |
+|---|---|---|---|
+| `MESSAGES`・`ACCOUNTS` | KV | `wrangler.production.toml` | お問い合わせ（6）・アカウント（7）の保管庫 |
+| `CONTACT_TRY`・`CONTACT_SEND` | Rate Limiting | `wrangler.production.toml` | 送信元ごとの制限（9） |
+| `CONTACT_QUOTA` | Durable Object | `wrangler.production.toml` | 1日の受付件数（9） |
+| Workers Logs | 記録 | `wrangler.production.toml` | 上の記録 |
+| `GITHUB_CLIENT_ID`・`ALLOWED_RETURN` | Text | Cloudflare の画面 | GitHub でログイン（2，3） |
+| `GITHUB_CLIENT_SECRET` | Secret | Cloudflare の画面 | GitHub でログイン（3） |
+| `CF_ACCOUNT_ID`・`CF_SITE_TAG`・`SITE_HOST` | Text | Cloudflare の画面 | アクセス解析（5） |
+| `CF_API_TOKEN` | Secret | Cloudflare の画面 | アクセス解析（5） |
+| `GITHUB_TOKEN` | Secret | Cloudflare の画面 | ID とパスワードのログインでの保存（7） |
+| `GITHUB_TOKEN_EXPIRES`・`PBKDF2_ITER` | Text | Cloudflare の画面 | 鍵の期限・パスワードの計算回数（7） |
+| `TURNSTILE_SECRET_KEY` | Secret | Cloudflare の画面 | ロボット対策（8） |
+| `TURNSTILE_HOSTNAMES` | Text | Cloudflare の画面 | ロボット対策（8） |
+| `CONTACT_DAILY_LIMIT` | Text | Cloudflare の画面 | 1日の上限（9） |
+| `CLOUDFLARE_ACCOUNT_ID`・`CLOUDFLARE_API_TOKEN` | Secret | GitHub の `cloudflare-production` | デプロイ用（[GitHub Actions からデプロイする](#github-actions-からデプロイする)） |
+
+Worker の名前（`shigei-lab-auth`）と URL（`https://shigei-lab-auth.shigei-pluto.workers.dev`）は，デプロイしても変わらない．
+
 ## 手元で試す（お問い合わせフォーム）
 自分のパソコンの中で Worker を動かし，フォームから送ってみる．Cloudflare へのログインは要らない．保管庫も手元の仮のもの（`auth-worker/.wrangler/`）になり，本番のお問い合わせには入らない．確認欄には Cloudflare 公式のテスト用の鍵を使う．
 

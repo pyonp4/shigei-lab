@@ -43,3 +43,13 @@ class_name = "ContactQuota"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ContactQuota"]
+
+# Workers Logs（無料プランで1日20万行，3日間残る）．Worker の「Observability」→「Logs」で見る（README の 10）
+# worker.js が出すのは，お問い合わせ1件ごとの結果の理由（result）と件数だけ．
+# 呼び出しごとの自動の記録（invocation_logs）は，送信元の情報が入りうるので残さない
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+invocation_logs = false

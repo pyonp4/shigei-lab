@@ -323,8 +323,43 @@ const messageKey = (now) => `msg:${String(9999999999999 - now).padStart(13, "0")
 const isMessageKey = (k) => /^msg:\d{13}:[0-9a-f-]{36}$/.test(k);
 const summary = (m) => ({ at: m.at, name: m.name.slice(0, 40), subject: m.subject.slice(0, 60), read: !!m.read });
 
-// サイトのフォームから受け取る
+// サイトのフォームから受け取る．結果は理由ごとに Workers Logs に1行残す（下の contactLog）
 async function contact(request, env) {
+  const note = {};
+  let res;
+  try {
+    res = await receiveContact(request, env, note);
+  } catch {
+    note.result = "error";
+    res = contactUnavailable(request, env);
+  }
+  if (request.method === "POST") await contactLog(res, note);
+  return res;
+}
+
+// お問い合わせ1件の結果を，Workers Logs に JSON で1行残す．
+// 名前・メールアドレス・本文・トークン・IP アドレスは残さない．残すのは結果の理由と，件数などの数字だけ
+//   result … accepted（受け付けた）／ invalid（入力の誤り）／ captcha（ロボット対策で不合格）／ token_reused（同じトークンの2回目）
+//            rate_try・rate_send（送信元ごとの頻度制限）／ daily_limit（1日の上限）／ honeypot・too_fast（ロボットらしいので捨てた）
+//            captcha_unavailable（Siteverify に確かめられない）／ limit_unavailable・quota_unavailable（制限の仕組みが動かない）
+//            save_failed（KV に保存できない．無料枠を使い切ったときなど）／ origin・bad_request・too_long・not_configured・error
+async function contactLog(res, note) {
+  let result = note.result;
+  if (!result) {
+    try {
+      result = (await res.clone().json()).error || "unknown";
+    } catch {
+      result = "unknown";
+    }
+  }
+  const line = { event: "contact", result, status: res.status };
+  if (note.fields) line.fields = note.fields;
+  if (Number.isInteger(note.used)) line.used = note.used;
+  if (Number.isInteger(note.limit)) line.limit = note.limit;
+  console.log(JSON.stringify(line));
+}
+
+async function receiveContact(request, env, note) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (request.method !== "POST") return json(request, env, { error: "method" }, 405);
   if (!corsHeaders(request, env)["access-control-allow-origin"]) return json(request, env, { error: "origin", message: "このページからは送れません" }, 403);
@@ -335,8 +370,8 @@ async function contact(request, env) {
   // 同じ送信元からの試みは 1分に5回まで．Siteverify や KV を使う前に止める
   const ip = request.headers.get("cf-connecting-ip") || "";
   const tried = await underLimit(env.CONTACT_TRY, ip);
-  if (tried === null) return contactUnavailable(request, env);
-  if (!tried) return contactTooMany(request, env);
+  if (tried === null) return (note.result = "limit_unavailable"), contactUnavailable(request, env);
+  if (!tried) return (note.result = "rate_try"), contactTooMany(request, env);
 
   const text = await request.text();
   if (text.length > 20000) return json(request, env, { error: "too_long", message: "内容が長すぎます" }, 413);
@@ -348,7 +383,10 @@ async function contact(request, env) {
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) return json(request, env, { error: "bad_request", message: "送れませんでした" }, 400);
   // ロボット対策：人には見えない欄に何か入っている，または開いてすぐ送られたものは，受け取ったふりをして捨てる
-  if (body.website || !(Number(body.elapsed) >= 3000)) return json(request, env, { ok: true });
+  if (body.website || !(Number(body.elapsed) >= 3000)) {
+    note.result = body.website ? "honeypot" : "too_fast";
+    return json(request, env, { ok: true });
+  }
 
   const m = {};
   const bad = [];
@@ -358,7 +396,10 @@ async function contact(request, env) {
     if (!m[k] || m[k].length > LIMITS[k] || control.test(m[k])) bad.push(k);
   }
   if (!EMAIL.test(m.email)) bad.push("email");
-  if (bad.length) return json(request, env, { error: "invalid", fields: [...new Set(bad)], message: "入力に足りないところがあります" }, 400);
+  if (bad.length) {
+    note.fields = [...new Set(bad)];
+    return json(request, env, { error: "invalid", fields: note.fields, message: "入力に足りないところがあります" }, 400);
+  }
 
   // ロボット対策：Turnstile の合格の印（トークン）を Cloudflare に確かめる．通らないものは保存しない
   const token = typeof body.token === "string" ? body.token : "";
@@ -368,14 +409,16 @@ async function contact(request, env) {
 
   // 同じ送信元から，ロボット対策に通った送信は 1分に1回まで
   const sent = await underLimit(env.CONTACT_SEND, ip);
-  if (sent === null) return contactUnavailable(request, env);
-  if (!sent) return contactTooMany(request, env);
+  if (sent === null) return (note.result = "limit_unavailable"), contactUnavailable(request, env);
+  if (!sent) return (note.result = "rate_send"), contactTooMany(request, env);
 
   // サイト全体の 1日の受付枠を1件分とる．同じトークンを2回使ったものもここで断る．
   // 枠をとった後に保存に失敗しても，枠は戻さない（やり直しで書き込みが増えすぎないように）
   const quota = await reserveQuota(env, await sha256(token));
-  if (!quota) return contactUnavailable(request, env);
-  if (quota.reason === "reused") return json(request, env, { error: "captcha", message: "ロボットではないことの確認ができませんでした．もう一度確認してから送ってください" }, 403);
+  if (!quota) return (note.result = "quota_unavailable"), contactUnavailable(request, env);
+  note.used = quota.used;
+  note.limit = dailyLimit(env);
+  if (quota.reason === "reused") return (note.result = "token_reused"), json(request, env, { error: "captcha", message: "ロボットではないことの確認ができませんでした．もう一度確認してから送ってください" }, 403);
   if (!quota.ok) {
     const retryAfter = Math.max(1, Math.ceil((quota.resetAt - Date.now()) / 1000));
     return withRetry(json(request, env, { error: "daily_limit", retryAfter, resetAt: new Date(quota.resetAt).toISOString(), message: "今日の受け付けは終わりました．日本時間の9時に再開します" }, 429), retryAfter);
@@ -384,7 +427,13 @@ async function contact(request, env) {
   const now = Date.now();
   const page = typeof body.page === "string" ? body.page.slice(0, 200) : "";
   const record = { ...m, at: new Date(now).toISOString(), lang: body.lang === "en" ? "en" : "ja", page, read: false };
-  await env.MESSAGES.put(messageKey(now), JSON.stringify(record), { metadata: summary(record) });
+  try {
+    await env.MESSAGES.put(messageKey(now), JSON.stringify(record), { metadata: summary(record) });
+  } catch {
+    // KV の無料枠（書き込み1日1000回）を使い切ったときなど．サイトにはメールでの問い合わせを案内する
+    return (note.result = "save_failed"), contactUnavailable(request, env);
+  }
+  note.result = "accepted";
   return json(request, env, { ok: true });
 }
 

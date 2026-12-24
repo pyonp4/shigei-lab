@@ -90,6 +90,8 @@ function fakeQuotaNamespace(storage = fakeStorage()) {
 }
 
 let env;
+let logs; // console.log に出したもの（Workers Logs に残るもの）
+const realLog = console.log;
 let siteverify; // Siteverify の代わりに返すもの（関数なら呼んだ結果）
 let siteverifyCalls;
 const realFetch = globalThis.fetch;
@@ -105,6 +107,8 @@ beforeEach(() => {
   };
   siteverify = { success: true, hostname: "pyonp4.github.io", action: "contact", "error-codes": [] };
   siteverifyCalls = [];
+  logs = [];
+  console.log = (...args) => logs.push(args.join(" "));
   globalThis.fetch = async (url, init) => {
     assert.equal(String(url), SITEVERIFY, "Siteverify 以外には送らない");
     siteverifyCalls.push(Object.fromEntries(init.body));
@@ -114,6 +118,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
+  console.log = realLog;
 });
 
 const goodBody = (extra = {}) => ({
@@ -334,7 +339,9 @@ test("KV への保存に失敗しても，とった枠は戻さない", async ()
   env.MESSAGES.put = async () => {
     throw new Error("KV write failed");
   };
-  await assert.rejects(send(goodBody({ token: "x1" })));
+  const failed = await send(goodBody({ token: "x1" }));
+  assert.equal(failed.status, 503, "保存できないときは 503 にして，サイトでメールを案内する");
+  assert.equal(failed.data.error, "unavailable");
   env.MESSAGES = fakeKV();
   const retry = await send(goodBody({ token: "x2" }), { ip: "192.0.2.99" });
   assert.equal(retry.status, 429);
@@ -382,4 +389,97 @@ test("保存する内容は，送られた欄だけ（トークンは保存し�
   assert.deepEqual(Object.keys(saved).sort(), ["at", "email", "lang", "message", "name", "page", "read", "subject"]);
   assert.equal(saved.lang, "ja");
   assert.equal(saved.page, "");
+});
+
+// ===== Workers Logs に残す記録 =====
+const lastLog = () => JSON.parse(logs.at(-1));
+
+test("記録：理由ごとに1行ずつ残す", async () => {
+  const cases = [
+    [() => send(goodBody({ token: "ok1" })), "accepted", 200],
+    [() => send(goodBody({ name: "" }), { ip: "192.0.2.50" }), "invalid", 400],
+    [() => send(goodBody({ website: "x" }), { ip: "192.0.2.51" }), "honeypot", 200],
+    [() => send(goodBody({ elapsed: 10 }), { ip: "192.0.2.52" }), "too_fast", 200],
+    [() => ((siteverify = { success: false, "error-codes": ["invalid-input-response"] }), send(goodBody({ token: "bad" }), { ip: "192.0.2.53" })), "captcha", 403],
+    [() => ((siteverify = new Response("x", { status: 500 })), send(goodBody({ token: "t" }), { ip: "192.0.2.54" })), "captcha_unavailable", 502],
+    [() => send(null, { raw: "x", ip: "192.0.2.55" }), "bad_request", 400],
+    [() => send(goodBody(), { origin: "https://evil.example", ip: "192.0.2.56" }), "origin", 403],
+  ];
+  for (const [run, result, status] of cases) {
+    siteverify = { success: true, hostname: "pyonp4.github.io", action: "contact", "error-codes": [] };
+    const before = logs.length;
+    const res = await run();
+    assert.equal(res.status, status, result);
+    assert.equal(logs.length, before + 1, `${result}：1行だけ残す`);
+    const line = lastLog();
+    assert.equal(line.event, "contact");
+    assert.equal(line.result, result);
+    assert.equal(line.status, status);
+  }
+});
+
+test("記録：受け付けたときは，その日の件数と上限も残す", async () => {
+  env.CONTACT_DAILY_LIMIT = "50";
+  await send(goodBody({ token: "c1" }));
+  assert.deepEqual(lastLog(), { event: "contact", result: "accepted", status: 200, used: 1, limit: 50 });
+});
+
+test("記録：入力の誤りは，どの欄かだけを残す", async () => {
+  await send(goodBody({ email: "bad", message: "" }));
+  assert.deepEqual(lastLog().fields, ["message", "email"]);
+});
+
+test("記録：頻度制限・1日の上限・トークンの再利用・仕組みの故障・保存の失敗を区別する", async () => {
+  await send(goodBody({ token: "r1" }));
+  await send(goodBody({ token: "r2" }));
+  assert.equal(lastLog().result, "rate_send");
+
+  for (let i = 0; i < 5; i++) await send(goodBody({ name: "" }), { ip: "192.0.2.60" });
+  await send(goodBody(), { ip: "192.0.2.60" });
+  assert.equal(lastLog().result, "rate_try");
+
+  await send(goodBody({ token: "r1" }), { ip: "192.0.2.61" });
+  assert.equal(lastLog().result, "token_reused");
+
+  env.CONTACT_DAILY_LIMIT = "1";
+  await send(goodBody({ token: "r3" }), { ip: "192.0.2.62" });
+  assert.equal(lastLog().result, "daily_limit");
+  assert.equal(lastLog().used, 1);
+  env.CONTACT_DAILY_LIMIT = "100";
+
+  env.CONTACT_TRY.broken = true;
+  await send(goodBody({ token: "r4" }), { ip: "192.0.2.63" });
+  assert.equal(lastLog().result, "limit_unavailable");
+  env.CONTACT_TRY.broken = false;
+
+  env.CONTACT_QUOTA.broken = true;
+  await send(goodBody({ token: "r5" }), { ip: "192.0.2.64" });
+  assert.equal(lastLog().result, "quota_unavailable");
+  env.CONTACT_QUOTA.broken = false;
+
+  env.MESSAGES.put = async () => {
+    throw new Error("KV put failed: free limit");
+  };
+  const res = await send(goodBody({ token: "r6" }), { ip: "192.0.2.65" });
+  assert.equal(res.status, 503);
+  assert.equal(lastLog().result, "save_failed");
+});
+
+test("記録：名前・メールアドレス・本文・トークン・IP アドレス・Secret は残さない", async () => {
+  const secretish = goodBody({ name: "秘密 花子", email: "hanako-secret@example.com", subject: "件名ひみつ", message: "本文ひみつ", token: "token-secret-123" });
+  await send(secretish, { ip: "203.0.113.77" });
+  await send({ ...secretish, email: "bad" }, { ip: "203.0.113.78" });
+  siteverify = { success: false, "error-codes": ["invalid-input-response"] };
+  await send({ ...secretish, token: "token-secret-456" }, { ip: "203.0.113.79" });
+  const all = logs.join("\n");
+  for (const s of ["秘密 花子", "hanako-secret", "件名ひみつ", "本文ひみつ", "token-secret", "203.0.113.7", "secret-for-test"]) {
+    assert.ok(!all.includes(s), `記録に「${s}」が入っていない`);
+  }
+  assert.equal(logs.length, 3);
+});
+
+test("記録：お問い合わせ以外（ログインなど）や OPTIONS では残さない", async () => {
+  await worker.fetch(new Request("https://w.example/contact", { method: "OPTIONS", headers: { origin: ORIGIN } }), env);
+  await worker.fetch(new Request("https://w.example/"), env);
+  assert.equal(logs.length, 0);
 });
