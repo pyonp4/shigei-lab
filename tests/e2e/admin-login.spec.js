@@ -1,0 +1,174 @@
+// 編集画面（docs/admin/）のログイン（#99・#109・#129）
+// - 「GitHubでログイン」から戻ると，URL の #ghcode=…（1回だけ使える引換券）を Worker のログインの合言葉（sg_…）に替え，URL から消す
+// - GitHub の合言葉（トークン）は，sessionStorage にも localStorage にも置かない．前の仕組みで残ったものは読まずに消す
+// - ログインの方法にかかわらず，GitHub への読み書きは Worker（/gh）を通し，api.github.com には直接送らない
+// 本物の Worker・GitHub には通信しない．Worker の返事は page.route() で作る（fixtures.js が外への通信を止める）
+import { test, expect } from "./fixtures.js";
+
+const WORKER = "https://shigei-lab-auth.shigei-pluto.workers.dev";
+const TICKET = "T".repeat(40) + "abc"; // 43文字の引換券（架空）
+const GITHUB_SESSION = `sg_octo-cat.${"G".repeat(43)}`;
+const PASSWORD_SESSION = `sl_e2e-editor.${"P".repeat(43)}`;
+// GitHub の合言葉らしいもの（これが画面のどこかに残ったり，送られたりしてはいけない）
+const GITHUB_TOKEN_LIKE = /gho_|ghu_|ghp_|ghs_|github_pat_/;
+
+const b64 = (text) => Buffer.from(text, "utf8").toString("base64");
+
+// Worker の偽物．routes の「メソッド パス」に返事を決め，/gh/ はダッシュボードが読むものをそれらしく返す
+async function mockWorker(page, routes = {}) {
+  const calls = [];
+  await page.route(`${WORKER}/**`, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const origin = req.headers().origin || "*";
+    const headers = {
+      "access-control-allow-origin": origin,
+      "access-control-allow-headers": "authorization, content-type, accept, x-github-api-version",
+      "access-control-allow-methods": "GET, POST, PATCH, DELETE",
+      vary: "origin",
+    };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const call = { method: req.method(), path: url.pathname, auth: req.headers().authorization || "", body: req.postData() || "" };
+    calls.push(call);
+    let reply = routes[`${req.method()} ${url.pathname}`];
+    if (typeof reply === "function") reply = await reply(call);
+    if (!reply && url.pathname.startsWith("/gh/")) reply = { body: githubReply(url.pathname) };
+    if (!reply && url.pathname === "/auth/setup") reply = { body: { needed: false } };
+    if (!reply && url.pathname === "/stats") reply = { status: 501, body: { error: "not_configured", message: "アクセス数の設定がまだです" } };
+    if (!reply) reply = { status: 404, body: { error: "not_found", message: "見つかりません" } };
+    return route.fulfill({ status: reply.status || 200, headers, contentType: "application/json", body: JSON.stringify(reply.body) });
+  });
+  return calls;
+}
+
+// /gh/repos/pyonp4/shigei-lab/… の返事（ダッシュボードが読むもの）
+function githubReply(path) {
+  const rest = path.replace(/^\/gh\/repos\/[^/]+\/[^/]+\//, "");
+  if (rest === "actions/runs") return { workflow_runs: [] };
+  if (rest === "commits") return [];
+  if (rest.startsWith("contents/")) {
+    const file = rest.slice("contents/".length);
+    if (!/\.[a-z]+$/.test(file)) return []; // フォルダ
+    return { content: b64(file.endsWith(".json") ? '{"items":[]}' : ""), sha: "e2e" };
+  }
+  return {};
+}
+
+const me = (user, extra = {}) => ({ body: { user: { inbox: false, mustChange: false, ...user }, githubKey: "app", githubTokenExpires: null, ...extra } });
+const githubMe = me({ id: "octo-cat", name: "オクト キャット", role: "editor", github: "Octo-Cat" }, { via: "github" });
+
+// sessionStorage と localStorage の中身をすべて
+const storage = (page) =>
+  page.evaluate(() => ({
+    session: Object.fromEntries(Object.entries(sessionStorage)),
+    local: Object.fromEntries(Object.entries(localStorage)),
+  }));
+
+// 左のメニューの項目（data-page はページの場所．password・inbox・accounts・log など）
+const navLink = (page, id) => page.locator(`#nav a[data-page="${id}"]`);
+const toGithub = (blockedRequests) => blockedRequests.filter((r) => /^https:\/\/(api\.)?github\.com\//.test(r.url));
+
+test("GitHubでログインから戻ると，引換券を Worker の合言葉に替えて URL から消し，GitHub の合言葉はどこにも置かない", async ({ page, blockedRequests }) => {
+  const calls = await mockWorker(page, {
+    "POST /auth/github": { body: { token: GITHUB_SESSION, user: githubMe.body.user } },
+    "GET /auth/me": githubMe,
+  });
+  await page.goto(`admin/#ghcode=${TICKET}`);
+  await expect(page.locator("main h1")).toHaveText("ダッシュボード");
+  await expect(page.locator("#user")).toContainText("オクト キャット");
+  await expect(page).not.toHaveURL(/ghcode/);
+
+  // 引換券は1回だけ，合言葉を付けずに送る
+  const exchanges = calls.filter((c) => c.path === "/auth/github");
+  expect(exchanges).toHaveLength(1);
+  expect(JSON.parse(exchanges[0].body)).toEqual({ code: TICKET });
+  expect(exchanges[0].auth).toBe("");
+
+  // その後のお願いは，すべて Worker の合言葉（sg_…）で Worker に送る
+  await expect.poll(() => calls.filter((c) => c.path.startsWith("/gh/")).length).toBeGreaterThan(0);
+  for (const c of calls.filter((c) => c.path !== "/auth/github" && c.path !== "/auth/setup")) expect(c.auth, c.path).toBe(`Bearer ${GITHUB_SESSION}`);
+  expect(toGithub(blockedRequests)).toEqual([]);
+
+  // 覚えているのは Worker の合言葉だけ
+  const saved = await storage(page);
+  expect(Object.values(saved.session)).toEqual([GITHUB_SESSION]);
+  expect(JSON.stringify(saved)).not.toMatch(GITHUB_TOKEN_LIKE);
+  expect(JSON.stringify(saved)).not.toContain(TICKET);
+
+  // GitHub でログインした人は編集者．パスワード・お問い合わせ・アカウント・操作の記録はメニューに出ない
+  // （スマホの幅ではメニューが閉じているので，見えなくても数える）
+  await expect(navLink(page, "news")).toHaveCount(1);
+  for (const id of ["password", "inbox", "accounts", "log"]) await expect(navLink(page, id)).toHaveCount(0);
+});
+
+test("引換券が使えない（期限切れ・使用済み）ときは，ログインの画面に理由を出し，何も覚えない", async ({ page }) => {
+  const calls = await mockWorker(page, {
+    "POST /auth/github": { status: 400, body: { error: "ghcode", message: "GitHub でのログインをやり直してください（時間が経ちすぎたか，すでに使われました）" } },
+  });
+  await page.goto(`admin/#ghcode=${TICKET}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("編集画面にログイン");
+  await expect(page.locator(".notice--error")).toHaveText("GitHub でのログインをやり直してください（時間が経ちすぎたか，すでに使われました）．");
+  await expect(page).not.toHaveURL(/ghcode/);
+  expect(calls.filter((c) => c.path === "/auth/me")).toEqual([]);
+  expect(await storage(page)).toEqual({ session: {}, local: {} });
+});
+
+test("前の仕組みで残った GitHub の合言葉（#token=… や sessionStorage・localStorage）は，読まずに消し，どこにも送らない", async ({ page, blockedRequests }) => {
+  const calls = await mockWorker(page);
+  await page.goto("admin/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("編集画面にログイン");
+  await page.evaluate(() => {
+    sessionStorage.setItem("shigeiLabAdminToken", "gho_oldtokenfromtheoldflow0000000000000");
+    localStorage.setItem("shigeiLabAdminToken", "gho_oldtokenfromtheoldflow0000000000000");
+  });
+  await page.goto("admin/#token=gho_oldtokenfromtheurl000000000000000000");
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("編集画面にログイン");
+  await expect(page).not.toHaveURL(/token=/);
+  const saved = await storage(page);
+  expect(JSON.stringify(saved)).not.toMatch(GITHUB_TOKEN_LIKE);
+  expect(calls.filter((c) => GITHUB_TOKEN_LIKE.test(c.auth))).toEqual([]);
+  expect(calls.filter((c) => c.path === "/auth/me")).toEqual([]);
+  expect(toGithub(blockedRequests)).toEqual([]);
+});
+
+test("ID とパスワードでログインしても，読み書きはすべて Worker を通し，覚えるのは Worker の合言葉だけ", async ({ page, blockedRequests }) => {
+  const user = { id: "e2e-editor", name: "テスト 編集者", role: "editor" };
+  const calls = await mockWorker(page, {
+    "POST /auth/login": { body: { token: PASSWORD_SESSION, user } },
+    "GET /auth/me": me(user, { via: "password" }),
+  });
+  await page.goto("admin/");
+  await page.getByLabel("ログインID").fill("e2e-editor");
+  await page.getByLabel("パスワード", { exact: true }).fill("e2e-password-not-real");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await expect(page.locator("main h1")).toHaveText("ダッシュボード");
+  await expect.poll(() => calls.filter((c) => c.path.startsWith("/gh/")).length).toBeGreaterThan(0);
+  for (const c of calls.filter((c) => c.path.startsWith("/gh/"))) expect(c.auth).toBe(`Bearer ${PASSWORD_SESSION}`);
+  expect(toGithub(blockedRequests)).toEqual([]);
+  const saved = await storage(page);
+  expect(Object.values(saved.session)).toEqual([PASSWORD_SESSION]);
+  expect(saved.local).toEqual({});
+  await expect(navLink(page, "password")).toHaveCount(1);
+});
+
+test("管理者のダッシュボードに，GitHub への保存に使っている鍵が出る．PAT の期限の知らせは PAT のときだけ", async ({ page }) => {
+  const admin = { id: "e2e-admin", name: "テスト 管理者", role: "admin" };
+  const soon = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+  let key = "app";
+  await mockWorker(page, {
+    "GET /auth/me": () => me(admin, { via: "password", githubKey: key, githubTokenExpires: key === "pat" ? soon : null }),
+    "GET /log": { body: { items: [] } },
+    "GET /messages": { body: { items: [], unread: 0 } },
+  });
+  await page.addInitScript((token) => sessionStorage.setItem("shigeiLabAdminToken", token), `sl_e2e-admin.${"A".repeat(43)}`);
+  await page.goto("admin/");
+  await expect(page.locator("main h1")).toHaveText("ダッシュボード");
+  await expect(page.getByText("GitHub への保存に使っている鍵：GitHub App")).toBeVisible();
+  await expect(page.getByText(/研究室用の GitHub の鍵が\d+日後/)).toHaveCount(0);
+
+  key = "pat";
+  await page.reload();
+  await expect(page.getByText(/GitHub への保存に使っている鍵：個人用アクセストークン/)).toBeVisible();
+  await expect(page.getByText(/研究室用の GitHub の鍵が\d+日後/)).toBeVisible();
+});

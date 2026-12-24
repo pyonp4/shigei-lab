@@ -10,6 +10,8 @@ import { listLog } from "../auth.js";
 import { sparkline, fmt, dayLabel } from "../chart.js";
 
 const NEWS_STALE_DAYS = 60; // この日数ニュースがなければ知らせる
+// Worker が GitHub への保存に使っている鍵（管理者にだけ出す）
+const KEY_NAMES = { app: "GitHub App（期限の管理は要りません）", pat: "個人用アクセストークン（PAT．期限があります）", none: "まだ入っていません（保存できません）" };
 
 export async function render(main, ctx) {
   const today = new Date();
@@ -120,12 +122,14 @@ export async function render(main, ctx) {
   Promise.allSettled([news, runs, stats, inbox, log]).then(([n, r, s, m, l]) => {
     const items = [];
     // ===== ログインまわり（管理者だけ） =====
-    const expires = isAdmin && ctx.user.githubTokenExpires ? daysBetween(todayIso, ctx.user.githubTokenExpires) : null;
+    // PAT の期限は，Worker が PAT を使っているときだけ知らせる（GitHub App に切り替えたら期限の管理は要らない）
+    const usesPat = ctx.user.githubKey === "pat" || !ctx.user.githubKey;
+    const expires = isAdmin && usesPat && ctx.user.githubTokenExpires ? daysBetween(todayIso, ctx.user.githubTokenExpires) : null;
     if (expires !== null && !Number.isNaN(expires) && expires <= 30) {
       items.push({
         kind: expires <= 7 ? "critical" : "warning",
         title: expires < 0 ? "研究室用の GitHub の鍵の期限が切れています" : `研究室用の GitHub の鍵が${expires}日後（${ctx.user.githubTokenExpires}）に切れます`,
-        text: "切れると，だれも保存できなくなります．GitHub で新しい鍵（Fine-grained personal access token）を作り，Cloudflare の Worker の GITHUB_TOKEN と GITHUB_TOKEN_EXPIRES を入れ直してください．",
+        text: "切れると，だれも保存できなくなります．GitHub App に切り替える（期限の管理が要らなくなる）か，GitHub で新しい鍵（Fine-grained personal access token）を作り，Cloudflare の Worker の GITHUB_TOKEN と GITHUB_TOKEN_EXPIRES を入れ直してください．",
         action: ["手順を見る", "#/help"], // 使い方とヘルプの「研究室用の GitHub の鍵を作り直す」
       });
     }
@@ -136,14 +140,6 @@ export async function render(main, ctx) {
         title: `この7日間に，ログインの失敗が${fails}回あります`,
         text: "パスワードを当てようとしている人がいるかもしれません．だれのIDで失敗しているかを確かめてください．",
         action: ["操作の記録を見る", "#/log"],
-      });
-    }
-    if (ctx.user.via === "github") {
-      items.push({
-        kind: "info",
-        title: "ログインは ID とパスワードに切り替わります",
-        text: "GitHub でのログインは，しばらくすると使えなくなります．編集画面の管理者にログインIDを作ってもらってください．",
-        action: null,
       });
     }
     if (m.status === "fulfilled" && m.value.unread) {
@@ -191,10 +187,13 @@ export async function render(main, ctx) {
     const order = { critical: 0, warning: 1, info: 2 };
     items.sort((a, b) => order[a.kind] - order[b.kind]);
     todo.replaceChildren(
-      h("div", { class: "panel__head" }, [h("h2", { id: "todo-h" }, "やること"), items.length ? h("span", { class: "count" }, `${items.length}件`) : null]),
-      items.length
-        ? h("ul", { class: "todo" }, items.map(todoItem))
-        : h("p", { class: "status status--good" }, [icon("ok", { size: 20 }), "今，対応が必要なことはありません．"])
+      ...[
+        h("div", { class: "panel__head" }, [h("h2", { id: "todo-h" }, "やること"), items.length ? h("span", { class: "count" }, `${items.length}件`) : null]),
+        items.length
+          ? h("ul", { class: "todo" }, items.map(todoItem))
+          : h("p", { class: "status status--good" }, [icon("ok", { size: 20 }), "今，対応が必要なことはありません．"]),
+        isAdmin && ctx.user.githubKey ? h("p", { class: "hint" }, `GitHub への保存に使っている鍵：${KEY_NAMES[ctx.user.githubKey] || ctx.user.githubKey}`) : null,
+      ].filter(Boolean)
     );
   });
 

@@ -1,4 +1,4 @@
-// ID とパスワードのログイン・アカウント管理・操作の記録を，ログインの仲立ちの Worker とやりとりする
+// ログイン（ID とパスワード，GitHub）・アカウント管理・操作の記録を，ログインの仲立ちの Worker とやりとりする
 import { CONFIG } from "./config.js";
 import { DEMO, getToken, setToken } from "./github.js";
 
@@ -41,8 +41,16 @@ export async function passwordLogin(id, password) {
   setToken(data.token);
   return data.user;
 }
+// GitHub でログインしたとき：URL で受け取った引換券（1回だけ・60秒だけ使える）を，Worker のログインの合言葉（sg_…）に替える
+export async function githubExchange(code) {
+  const data = await call("/auth/github", { method: "POST", body: { code }, auth: false });
+  setToken(data.token);
+  return data.user;
+}
+// ログインしている人．via は "password"（ID とパスワード）か "github"．
+// githubKey は，Worker が GitHub への保存に使っている鍵（"app"＝GitHub App，"pat"＝PAT，"none"＝まだない）
 export async function me() {
-  if (DEMO) return { user: { id: "demo", name: "お試し", role: "admin", inbox: false, mustChange: false }, githubTokenExpires: demoExpires() };
+  if (DEMO) return { user: { id: "demo", name: "お試し", role: "admin", inbox: false, mustChange: false }, via: "password", githubKey: "pat", githubTokenExpires: demoExpires() };
   return call("/auth/me");
 }
 export async function serverLogout() {
