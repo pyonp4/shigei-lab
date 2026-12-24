@@ -170,7 +170,7 @@ async function renderList(main, ctx, categories) {
       if (files.length) await commit(`update:研究の並び順と表示を変える（編集画面から．${ctx.user.login}）`, { files, expect });
       ctx.toast("保存しました．1〜2分でサイトに反映されます．");
       window.adminIsDirty = null;
-      await renderList(main, ctx);
+      await render(main, ctx);
     } catch (e) {
       if (e instanceof ConflictError) ctx.toast("ほかの人が先に保存しています．再読み込みしてやり直してください．", { error: true });
       else ctx.toast(`保存できませんでした：${e.message}`, { error: true });

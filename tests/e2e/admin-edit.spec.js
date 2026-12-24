@@ -117,6 +117,21 @@ test("必須の項目が足りないときは，直すところを示して保�
   await expect(page.locator("main h1")).toHaveText("ニュースを追加");
 });
 
+test("研究一覧で表示を切り替えて保存すると，変更後の一覧が表示される", async ({ page }) => {
+  await serveSavedFiles(page);
+  const [research] = readResearch();
+  await page.goto("admin/?demo#/research");
+  const visible = page.getByRole("checkbox", { name: `「${research.title_ja}」をサイトに出す` });
+  const save = page.getByRole("button", { name: "保存する" });
+  await visible.setChecked(research.hidden === true);
+  await save.click();
+  await expect(page.locator("#toast")).toContainText("保存しました");
+  await expect(page.getByRole("status").filter({ hasText: "変更はありません" })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(visible).toBeChecked({ checked: research.hidden === true });
+  expect(await demoCommits(page)).toHaveLength(1);
+});
+
 test("研究の分野を続けて追加し，保存した分野を新規研究でも選べる", async ({ page }) => {
   await serveSavedFiles(page);
   const [{ file, category }] = readResearch();
