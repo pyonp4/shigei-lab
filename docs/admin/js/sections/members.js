@@ -18,15 +18,17 @@ const IMAGE_DIR = "images/members";
 const ORDER_HEADER =
   "# メンバーの並び順（編集画面の「メンバー」で並び替える．同じ役職・学年のグループの中は，この順番でサイトに並ぶ．メンバーの名前で書く．ここにない人は，そのグループの最後に並ぶ）\n";
 
-// 研究テーマで選べる研究ページ
-const RESEARCH_PAGES = [
-  ["research1.html", "手術映像理解による外科手技の定量化"],
-  ["research2.html", "地図画像からの土砂災害警戒区域の推定"],
-  ["research3.html", "Visual SLAM の自己位置推定精度と安定性の評価"],
-  ["research4.html", "インダクタのデータ駆動モデリング"],
-  ["research5.html", "熊本城石垣の安定性評価"],
-  ["research6.html", "微細ひび割れの検出精度向上"],
-];
+// 研究テーマで選べる研究ページ（[ファイル名, 日本語のタイトル]）
+// サイトを作り直すときに content/research/ から作る docs/data/research.json を読む．読めないときは空（リンクしないだけ）
+let researchPages = [];
+async function loadResearchPages() {
+  try {
+    const items = JSON.parse((await readFile("docs/data/research.json")).text).items;
+    researchPages = Array.isArray(items) ? items.filter((r) => r && r.page).map((r) => [String(r.page), String(r.title_ja || "")]) : [];
+  } catch {
+    researchPages = [];
+  }
+}
 
 export function render(main, ctx) {
   const file = ctx.params[0];
@@ -175,6 +177,7 @@ async function renderMember(main, ctx, param) {
   } catch {
     /* 並び順のファイルがなくても編集はできる */
   }
+  await loadResearchPages();
   let originalName = "";
   const pending = new Map(); // 新しい写真 path → { base64, dataUrl }
   let ed;
@@ -485,7 +488,12 @@ function blockFields(b, editor) {
                 editor.refresh();
               },
             },
-            [h("option", { value: "" }, "リンクしない"), ...RESEARCH_PAGES.map(([v, l]) => h("option", { value: v, selected: b.page === v }, `${v}（${l}）`))]
+            [
+              h("option", { value: "" }, "リンクしない"),
+              ...researchPages.map(([v, l]) => h("option", { value: v, selected: b.page === v }, `${v}（${l}）`)),
+              // 一覧にないページが選ばれていたら，消えないようにそのまま出す
+              b.page && !researchPages.some(([v]) => v === b.page) ? h("option", { value: b.page, selected: true }, b.page) : null,
+            ]
           ),
         ]),
       ];
