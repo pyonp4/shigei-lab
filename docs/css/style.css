@@ -108,6 +108,7 @@ p {
 
 /* ---------- ヘッダー（ネイビー帯） ---------- */
 .site-header {
+  --header-height: 72px;
   position: sticky;
   top: 0;
   z-index: 100;
@@ -124,7 +125,7 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 72px;
+  height: var(--header-height);
 }
 
 .site-logo {
@@ -355,6 +356,9 @@ p {
   top: 100%;
   left: 0;
   min-width: 240px;
+  max-height: calc(100dvh - var(--header-height));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   flex-direction: column;
   gap: 0;
   padding: 8px 0;
@@ -2033,8 +2037,12 @@ main .container {
 }
 
 @media (max-width: 1024px) {
+  .site-header {
+    --header-height: 64px;
+  }
+
   .site-header .container {
-    height: 64px;
+    height: var(--header-height);
   }
 
   .menu-toggle {
@@ -2049,6 +2057,9 @@ main .container {
   .global-nav {
     position: absolute;
     top: 100%;   /* ヘッダーの高さが変わっても（スマホの2段表示）すぐ下に開く */
+    max-height: calc(100dvh - var(--header-height));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
     left: 0;
     right: 0;
     background: var(--color-main);
@@ -2087,6 +2098,8 @@ main .container {
   .global-nav .submenu {
     display: flex;
     position: static;
+    max-height: none;
+    overflow: visible;
     min-width: 0;
     padding: 0 0 0 16px;
     background: transparent;
@@ -2369,6 +2382,7 @@ main .container {
 }
 
 .category-nav a {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -2899,6 +2913,11 @@ main .container {
 
 /* 560px以下：ヘッダーを2段にし、2段目の右に文字サイズ・言語の切り替えを並べる */
 @media (max-width: 560px) {
+  .site-header {
+    /* 上の余白と，ボタンの高さ2段分 */
+    --header-height: calc(10px + 44px + 44px);
+  }
+
   .site-header .container {
     flex-wrap: wrap;
     height: auto;

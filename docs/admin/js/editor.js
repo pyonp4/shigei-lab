@@ -8,6 +8,7 @@
 //   validate(model),          … 保存できない理由の一覧（なければ []）
 //   draw(model, ed),          … 画面の中身（要素の配列）．ed.changed() で描き直し，ed.refresh() で保存の帯だけ更新
 //   preview(model),           … （任意）サイトでの見え方の HTML（<div class="container article"> の中身）
+//   extraDirty(model),        … （任意）一緒に保存するファイルに変更があるか
 //   extraFiles(model),        … （任意）一緒に保存するファイル（写真など）[{ path, base64 }]
 //   extraExpect(model),       … （任意）一緒に保存するファイルの「読んだときの版」{ path: sha }（ほかの人の保存と衝突しないか確かめる）
 //   afterSave(model),         … （任意）保存できた後の片付け（await する）
@@ -24,7 +25,7 @@ export async function openEditor(root, ctx, spec) {
     model: spec.load(text),
     sha,
     savedText: "",
-    isDirty: () => spec.serialize(ed.model) !== ed.savedText,
+    isDirty: () => spec.serialize(ed.model) !== ed.savedText || !!spec.extraDirty?.(ed.model),
     changed() {
       const y = window.scrollY;
       draw();

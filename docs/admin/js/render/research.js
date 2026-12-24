@@ -1,15 +1,6 @@
 // 研究紹介（content/research/*.md）のデータの確かめ方と，自動で作る部分の HTML
 // サイトを作り直すとき（scripts/build-research.mjs）と，編集画面（docs/admin/）の両方で使う
 
-// 分野（研究紹介ページ research.html の4つの欄．この順に並ぶ）
-//   tag：カードの上の小さな文字
-export const CATEGORIES = {
-  vision: { ja: "画像・映像識別", en: "Image & Video Recognition", tag: "IMAGE & VIDEO" },
-  iot: { ja: "IoT", en: "IoT", tag: "IoT" },
-  nlp: { ja: "自然言語処理", en: "Natural Language Processing", tag: "NLP" },
-  ee: { ja: "電気・電子", en: "Electrical & Electronic Engineering", tag: "ELECTRICAL & ELECTRONIC" },
-};
-
 export const str = (v) => (v === undefined || v === null ? "" : String(v).trim());
 export const toSitePunctuation = (text) => String(text).replace(/、/g, "，").replace(/。/g, "．");
 export const esc = (text) =>
@@ -18,9 +9,25 @@ export const esc = (text) =>
 const en = (text) => ` data-en="${esc(esc(text))}"`;
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+// 分野のキーはページ内リンクの id にも使う．
+export function parseCategories(text) {
+  const categories = JSON.parse(text);
+  if (!isRecord(categories) || !categories.vision) throw new Error("分野の設定に vision がありません");
+  const names = new Set();
+  for (const [id, cat] of Object.entries(categories)) {
+    if (!/^[a-z][a-z0-9-]*$/.test(id) || !isRecord(cat) ||
+        !["ja", "en", "tag"].every((k) => typeof cat[k] === "string" && cat[k].trim())) {
+      throw new Error(`分野「${id}」の設定を確認してください`);
+    }
+    if (names.has(cat.ja.trim())) throw new Error(`分野「${cat.ja}」が重複しています`);
+    names.add(cat.ja.trim());
+  }
+  return categories;
+}
+
 // 研究1件のデータ（ファイルの --- の中身）を確かめて，ページを作るための形にする．問題は errors に入れる
 //   d：ファイルの --- の中身，file：ファイル名，where：エラーに出す場所
-export function normalizeResearch(d, file, where, errors) {
+export function normalizeResearch(d, file, where, errors, categories) {
   const data = isRecord(d) ? d : {};
   if (!isRecord(d)) errors.push(`${where}: front matter は項目名と値の組み合わせで書いてください`);
   const card = isRecord(data.card) ? data.card : {};
@@ -70,7 +77,7 @@ export function normalizeResearch(d, file, where, errors) {
   if (r.page && !/^[\w-]+\.html$/.test(r.page)) errors.push(`${where}: page は HTML のファイル名にしてください`);
   if (!Number.isSafeInteger(r.order) || r.order < 1) errors.push(`${where}: order は正の整数にしてください`);
   if (typeof r.hidden !== "boolean") errors.push(`${where}: hidden は true または false にしてください`);
-  if (!CATEGORIES[r.category]) errors.push(`${where}: category は ${Object.keys(CATEGORIES).join("・")} から選んでください`);
+  if (!Object.hasOwn(categories, r.category)) errors.push(`${where}: category は ${Object.keys(categories).join("・")} から選んでください`);
 
   if (!isRecord(data.card)) {
     errors.push(`${where}: card の項目がありません`);
@@ -110,7 +117,7 @@ export const sideItem = (r) => [
 
 // 研究紹介ページの1つの分野のカード一覧（研究がなければ「準備中」）．list は visibleResearch の結果
 //   カードの画像の縦横の大きさは r.card.width・r.card.height（わからなければ付けない）
-export function renderCards(list, category) {
+export function renderCards(list, category, categories) {
   const items = list.filter((r) => r.category === category);
   if (!items.length) {
     return [
@@ -119,7 +126,7 @@ export function renderCards(list, category) {
       `</div>`,
     ].join("\n");
   }
-  const tag = esc(CATEGORIES[category].tag);
+  const tag = esc(categories[category].tag);
   const size = (c) => (c.width && c.height ? ` width="${c.width}" height="${c.height}"` : "");
   return [
     `<div class="card-grid card-grid--3">`,
@@ -220,8 +227,8 @@ export function renderArticle(r, bodyJa, bodyEn) {
 }
 
 // ひな形（scripts/research-page.html）の {{…}} に入れるもの．article・side は HTML（行の頭の下げ方はひな形に合わせる）
-export function pageValues(r, article, sideLines) {
-  const cat = CATEGORIES[r.category] || CATEGORIES.vision;
+export function pageValues(r, article, sideLines, categories) {
+  const cat = categories[r.category];
   const indent = (text, n) => text.split("\n").map((l) => (l ? " ".repeat(n) + l : l)).join("\n");
   return {
     notice: `このページは scripts/build-research.mjs が ${esc(r.path)} から自動で作る（直接書き換えない．編集画面の「研究」か ${esc(r.path)} を直す）`,
@@ -230,7 +237,7 @@ export function pageValues(r, article, sideLines) {
     description: esc(r.description),
     category: esc(r.category),
     category_ja: esc(cat.ja),
-    category_en: esc(cat.en),
+    category_en: esc(esc(cat.en)),
     short_ja: esc(r.short_ja),
     short_en: esc(esc(r.short_en)),
     tag_ja: esc(r.tag_ja),

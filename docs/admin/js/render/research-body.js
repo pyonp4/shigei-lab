@@ -15,7 +15,7 @@ const NEW_TAB = { ja: "（新しいタブで開きます）", en: "(opens in a n
 const ATTRS = [...new Set(Object.values(BODY_ATTRS).flat())];
 
 const rename = (el, tag) => {
-  const next = document.createElement(tag);
+  const next = el.ownerDocument.createElement(tag);
   for (const a of el.attributes) next.setAttribute(a.name, a.value);
   while (el.firstChild) next.appendChild(el.firstChild);
   el.replaceWith(next);
@@ -40,7 +40,8 @@ export function renderResearchBody(markdown, lang, { warnings = [], errors = [],
     ALLOWED_ATTR: ATTRS,
     ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
   });
-  const box = document.createElement("div");
+  // プレビューに渡すまで画像を admin/ から読み込まないよう，画面とは別の文書で整形する．
+  const box = doc.createElement("div");
   box.innerHTML = clean;
 
   box.querySelectorAll("b").forEach((el) => rename(el, "strong"));
@@ -66,7 +67,7 @@ export function renderResearchBody(markdown, lang, { warnings = [], errors = [],
     LEFT_BOLD.lastIndex = 0;
     if (!LEFT_BOLD.test(node.data)) return;
     LEFT_BOLD.lastIndex = 0;
-    const span = document.createElement("span");
+    const span = doc.createElement("span");
     span.textContent = node.data;
     span.innerHTML = span.innerHTML.replace(LEFT_BOLD, "<strong>$1</strong>");
     node.replaceWith(...span.childNodes);
@@ -90,10 +91,10 @@ export function renderResearchBody(markdown, lang, { warnings = [], errors = [],
     img.setAttribute("src", srcMap.get(src) || src);
     const p = img.parentElement;
     if (p && p.nodeName === "P" && onlyChild(p).length === 1) {
-      const fig = document.createElement("figure");
+      const fig = doc.createElement("figure");
       fig.appendChild(img);
       if (caption) {
-        const cap = document.createElement("figcaption");
+        const cap = doc.createElement("figcaption");
         cap.textContent = caption;
         fig.appendChild(cap);
       }
@@ -102,16 +103,16 @@ export function renderResearchBody(markdown, lang, { warnings = [], errors = [],
   });
 
   box.querySelectorAll("table").forEach((table) => {
-    const next = document.createElement("table");
+    const next = doc.createElement("table");
     next.className = "info-table";
-    const tbody = document.createElement("tbody");
+    const tbody = doc.createElement("tbody");
     next.appendChild(tbody);
     table.querySelectorAll("tr").forEach((tr) => {
       const cells = [...tr.children].filter((c) => c.nodeName === "TH" || c.nodeName === "TD");
       if (!cells.some((c) => c.innerHTML.trim())) return;
-      const row = document.createElement("tr");
+      const row = doc.createElement("tr");
       cells.forEach((c, i) => {
-        const cell = document.createElement(i === 0 ? "th" : "td");
+        const cell = doc.createElement(i === 0 ? "th" : "td");
         if (i === 0) cell.setAttribute("scope", "row");
         cell.innerHTML = c.innerHTML.trim();
         row.appendChild(cell);
@@ -126,7 +127,7 @@ export function renderResearchBody(markdown, lang, { warnings = [], errors = [],
       a.className = "ext-link";
       a.target = "_blank";
       a.rel = "noopener";
-      const span = document.createElement("span");
+      const span = doc.createElement("span");
       span.className = "visually-hidden";
       span.textContent = NEW_TAB[lang];
       a.appendChild(span);

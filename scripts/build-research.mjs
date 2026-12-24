@@ -1,6 +1,6 @@
 // content/research/*.md（研究1件が1ファイル）を確かめ，サイトの次のファイルを作り直す
 //   - 各研究ページ docs/research1.html など：ひな形 scripts/research-page.html に，見出し・本文・「他の研究」を入れてまるごと作る
-//   - 研究紹介ページ docs/research.html の分野ごとのカード（research:cards:<分野> の印の間）
+//   - 研究紹介ページ docs/research.html の分野とカード（content/research/categories.json の順）
 //   - 編集画面で使う研究の一覧 docs/data/research.json
 //
 //   npm run build:research … 作り直す（GitHub Actions が保存のたびに自動で実行する）
@@ -19,7 +19,7 @@ import { marked } from "marked";
 import sanitizeHtml from "sanitize-html";
 import * as cheerio from "cheerio";
 import {
-  CATEGORIES, normalizeResearch, visibleResearch, sideItem, renderCards, researchList,
+  parseCategories, normalizeResearch, visibleResearch, sideItem, renderCards, researchList,
   BODY_TAGS, BODY_ATTRS, BODY_CLASSES, LEFT_BOLD, checkBodyElement, esc, bodyImageSrc, toSitePunctuation, renderArticle, pageValues, fillTemplate,
 } from "../docs/admin/js/render/research.js";
 
@@ -33,6 +33,7 @@ const NEW_TAB = { ja: "（新しいタブで開きます）", en: "(opens in a n
 const checkOnly = process.argv.includes("--check");
 
 const errors = [];
+const categories = parseCategories(readFileSync(join(SRC, "categories.json"), "utf8"));
 const researches = [];
 const pages = new Map();
 const files = readdirSync(SRC).filter((file) => file.endsWith(".md")).sort();
@@ -175,7 +176,7 @@ for (const file of files) {
     errors.push(where + ": 読み取れません（" + e.message.split("\n")[0] + "）");
     continue;
   }
-  const r = normalizeResearch(data, file, where, errors);
+  const r = normalizeResearch(data, file, where, errors, categories);
   if (r.page && /^[\w-]+\.html$/.test(r.page)) {
     if (pages.has(r.page)) {
       errors.push(where + ": page（" + r.page + "）が " + pages.get(r.page) + " と重複しています");
@@ -210,7 +211,7 @@ const hasMarker = (html, name) => count(html, `<!-- ${name}:start`) === 1 && cou
 let template = "";
 try {
   template = readFileSync(TEMPLATE, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/^<!--[\s\S]*?-->\n/, "");
-  for (const key of ["article", "side", "title_ja"]) if (!template.includes(`{{${key}}}`)) errors.push(`${TEMPLATE}: {{${key}}} がありません`);
+  for (const key of ["article", "side", "title_ja", "menu", "areas"]) if (!template.includes(`{{${key}}}`)) errors.push(`${TEMPLATE}: {{${key}}} がありません`);
 } catch {
   errors.push(TEMPLATE + " が見つかりません");
 }
@@ -219,9 +220,8 @@ try {
 let listHtml = "";
 try {
   listHtml = readFileSync(LIST_PAGE, "utf8");
-  for (const category of Object.keys(CATEGORIES)) {
-    if (!hasMarker(listHtml, `research:cards:${category}`))
-      errors.push(`${LIST_PAGE}: カードの印（research:cards:${category}:start と research:cards:${category}:end）を1組だけ書いてください`);
+  for (const name of ["research:menu", "research:nav", "research:areas"]) {
+    if (!hasMarker(listHtml, name)) errors.push(`${LIST_PAGE}: ${name}:start と ${name}:end を1組だけ書いてください`);
   }
 } catch {
   errors.push(LIST_PAGE + " が見つかりません");
@@ -260,18 +260,34 @@ const replaceMarker = (html, name, lines, indent) => {
 };
 
 const visible = visibleResearch(researches);
+const entries = Object.entries(categories);
+const links = entries.map(([id, cat]) =>
+  `<li><a href="research.html#${id}"${cat.ja === cat.en ? "" : ` data-en="${esc(esc(cat.en))}"`}>${esc(cat.ja)}</a></li>`);
+const menu = links.map((line) => " ".repeat(14) + line).join("\n");
+const areas = links.map((line) => " ".repeat(12) + line).join("\n");
 let changed = 0;
 for (const r of researches) {
   const article = renderArticle(r, r.html_ja, r.html_en);
   const side = visible.filter((x) => x.page !== r.page).flatMap(sideItem);
   const path = join(SITE, r.page);
-  changed += write(path, read(path), fillTemplate(template, pageValues(r, article, side)));
+  changed += write(path, read(path), fillTemplate(template, { ...pageValues(r, article, side, categories), menu, areas }));
 }
 
-let nextList = listHtml;
-for (const category of Object.keys(CATEGORIES)) {
-  nextList = replaceMarker(nextList, `research:cards:${category}`, renderCards(visible, category).split("\n"), 8);
-}
+const nav = entries.map(([id, cat]) =>
+  `<li><a href="#${id}"><span class="category-nav__en">${esc(cat.tag)}</span><span data-en="${esc(esc(cat.nav_en || cat.en))}">${esc(cat.ja)}</span></a></li>`);
+const sections = entries.map(([id, cat], i) => [
+  `<section class="section${i % 2 ? " section--sub" : ""} research-category" id="${id}" aria-labelledby="${id}-title">`,
+  '  <div class="container">',
+  `    <span class="category-label">${esc(cat.tag)}</span>`,
+  `    <h2 class="section-title" id="${id}-title" data-en="${esc(esc(cat.en))}">${esc(cat.ja)}</h2>`,
+  ...(cat.lead_ja ? [`    <p class="section-lead" data-en="${esc(esc(cat.lead_en || cat.lead_ja))}">${esc(cat.lead_ja)}</p>`] : []),
+  ...renderCards(visible, id, categories).split("\n").map((line) => "    " + line),
+  "  </div>",
+  "</section>",
+].join("\n"));
+let nextList = replaceMarker(listHtml, "research:menu", links, 14);
+nextList = replaceMarker(nextList, "research:nav", nav, 10);
+nextList = replaceMarker(nextList, "research:areas", sections.join("\n\n").split("\n"), 4);
 changed += write(LIST_PAGE, listHtml, nextList);
 changed += write(JSON_OUT, read(JSON_OUT), JSON.stringify({ items: researchList(researches) }, null, 2) + "\n");
 

@@ -6,16 +6,18 @@
 // 確かめ方は scripts/build-research.mjs と同じもの（render/research.js・render/research-body.js）を使う
 import { parse, parseDocument, stringify } from "../../vendor/yaml.js";
 import { readFile, listDir, commit, ConflictError } from "../github.js";
+import { openDialog } from "../dialog.js";
 import { h } from "../ui.js";
 import { openEditor, textField, isBlank } from "../editor.js";
 import { sortable } from "../sortable.js";
 import { thumb, fileToJpeg, cropImage, newImagePath } from "../images.js";
 import { markdownEditor } from "../md-editor.js";
-import { CATEGORIES, normalizeResearch, renderArticle, esc } from "../render/research.js";
+import { parseCategories, toSitePunctuation, normalizeResearch, renderArticle, esc } from "../render/research.js";
 import { loadMarkdownLibs, renderResearchBody } from "../render/research-body.js";
 import { CONFIG } from "../config.js";
 
 const DIR = "content/research";
+const CATEGORY_FILE = `${DIR}/categories.json`;
 
 // エラーの文に出る項目名 → 画面での名前
 const LABELS = {
@@ -52,9 +54,11 @@ const friendly = (message) =>
     .replace("「カードの画像」は空でない文字列にしてください", "「カードの画像」を選んでください")
     .replace("は空でない文字列にしてください", "を書いてください");
 
-export function render(main, ctx) {
+export async function render(main, ctx) {
   const file = ctx.params[0];
-  return file ? renderItem(main, ctx, file) : renderList(main, ctx);
+  const { text, sha } = await readFile(CATEGORY_FILE);
+  const categories = parseCategories(text);
+  return file ? renderItem(main, ctx, file, categories, sha) : renderList(main, ctx, categories);
 }
 
 // ===== 読み込み =====
@@ -64,7 +68,7 @@ const splitFile = (text) => {
 };
 const fileNumber = (name) => Number((String(name).match(/^research(\d+)\.(md|html)$/) || [])[1] || 0);
 
-async function loadAll() {
+async function loadAll(categories) {
   const files = (await listDir(DIR)).filter((f) => f.name.endsWith(".md"));
   const texts = await Promise.all(files.map((f) => readFile(f.path)));
   return files
@@ -77,15 +81,15 @@ async function loadAll() {
         /* 読めないファイルは中身なしとして出す（サイトを作るときにエラーになる） */
       }
       const errors = [];
-      const r = normalizeResearch(data, f.name, "", errors);
+      const r = normalizeResearch(data, f.name, "", errors, categories);
       return { ...r, data, text: texts[i].text, sha: texts[i].sha, filePath: f.path, errors };
     })
     .sort((a, b) => (a.order || 0) - (b.order || 0) || a.file.localeCompare(b.file));
 }
 
 // ===== 一覧（並び替え・表示の切り替え） =====
-async function renderList(main, ctx) {
-  const items = await loadAll();
+async function renderList(main, ctx, categories) {
+  const items = await loadAll(categories);
   // 保存したときの状態（並び順と表示）
   const state = () => items.map((r) => `${r.file}:${r.hidden === true}`).join("|");
   let saved = state();
@@ -112,7 +116,7 @@ async function renderList(main, ctx) {
           h("span", { class: "research-thumb" }, r.card.image ? thumb(r.card.image) : ""),
           h("a", { class: "row__link", href: `#/research/${encodeURIComponent(r.file)}` }, [
             h("strong", {}, r.title_ja || "（タイトルなし）"),
-            h("span", { class: "badge" }, CATEGORIES[r.category]?.ja || "分野なし"),
+            h("span", { class: "badge" }, categories[r.category]?.ja || "分野なし"),
             r.hidden === true ? h("span", { class: "badge badge--muted" }, "非表示") : null,
             r.errors.length ? h("span", { class: "badge badge--warn" }, "要確認") : null,
             h("span", { class: "row__sub" }, `${r.tag_ja}　${r.page}`),
@@ -166,7 +170,7 @@ async function renderList(main, ctx) {
       if (files.length) await commit(`update:研究の並び順と表示を変える（編集画面から．${ctx.user.login}）`, { files, expect });
       ctx.toast("保存しました．1〜2分でサイトに反映されます．");
       window.adminIsDirty = null;
-      await renderList(main, ctx);
+      await render(main, ctx);
     } catch (e) {
       if (e instanceof ConflictError) ctx.toast("ほかの人が先に保存しています．再読み込みしてやり直してください．", { error: true });
       else ctx.toast(`保存できませんでした：${e.message}`, { error: true });
@@ -196,11 +200,15 @@ const CARD_FIELDS = ["image", "title_ja", "title_en", "summary_ja", "summary_en"
 // ファイルに書く順番（書いていない任意の項目は書かない）
 const OPTIONAL = ["subtitle_en", "short_ja", "short_en", "description", "keywords_ja", "keywords_en", "body_en"];
 
-async function renderItem(main, ctx, param) {
+async function renderItem(main, ctx, param, categories, categorySha) {
+  const categoryText = () => JSON.stringify(categories, null, 2) + "\n";
+  let savedCategories = categoryText();
+  let submittedCategories;
+  const categoriesChanged = () => categoryText() !== savedCategories;
   const isNew = param === "new";
   await loadMarkdownLibs();
   let all = [];
-  if (isNew) all = await loadAll();
+  if (isNew) all = await loadAll(categories);
   const num = isNew ? Math.max(0, ...all.map((r) => Math.max(fileNumber(r.file), fileNumber(r.page)))) + 1 : fileNumber(param);
   const file = isNew ? `research${num}.md` : param;
   const path = `${DIR}/${file}`;
@@ -261,7 +269,7 @@ async function renderItem(main, ctx, param) {
 
     validate(m) {
       const errors = [];
-      normalizeResearch(toData(m), file, "", errors);
+      normalizeResearch(toData(m), file, "", errors, categories);
       const out = errors.map(friendly);
       for (const l of ["ja", "en"]) if (!isBlank(m[`body_${l}`])) renderResearchBody(m[`body_${l}`], l, { errors: out, srcMap: srcMap() });
       return [...new Set(out)];
@@ -269,18 +277,29 @@ async function renderItem(main, ctx, param) {
 
     preview(m) {
       const errors = [];
-      const r = normalizeResearch(toData(m), file, "", errors);
+      const r = normalizeResearch(toData(m), file, "", errors, categories);
       const ja = isBlank(m.body_ja) ? "" : renderResearchBody(m.body_ja, "ja", { srcMap: srcMap() });
       const hero = `<section class="hero page-hero" style="margin:-48px 0 48px"><div class="container"><span class="label">${esc(r.tag_ja)}</span><h1>${esc(r.title_ja)}</h1><p lang="en">${esc(r.subtitle_en || r.title_en)}</p><p>担当：${esc(r.researcher_ja)}</p></div></section>`;
       return `${hero}<div class="container"><div class="article">${renderArticle(r, ja, "")}</div></div>`;
     },
 
+    extraDirty: categoriesChanged,
+    extraExpect: () => categoriesChanged() ? { [CATEGORY_FILE]: categorySha } : {},
     extraFiles(m) {
       const used = `${m.card.image}\n${m.body_ja}\n${m.body_en}`;
-      return [...pending].filter(([p]) => used.includes(p)).map(([p, img]) => ({ path: `docs/${p}`, base64: img.base64 }));
+      const files = [...pending].filter(([p]) => used.includes(p)).map(([p, img]) => ({ path: `docs/${p}`, base64: img.base64 }));
+      submittedCategories = categoryText();
+      if (categoriesChanged()) files.push({ path: CATEGORY_FILE, text: submittedCategories });
+      return files;
     },
 
     async afterSave() {
+      if (submittedCategories !== savedCategories) {
+        const latest = await readFile(CATEGORY_FILE);
+        // 保存直後に別の人が追加した分野を，次の保存で上書きしない．
+        if (latest.text === submittedCategories) categorySha = latest.sha;
+        savedCategories = submittedCategories;
+      }
       pending.clear();
       if (isNew) {
         window.adminIsDirty = null;
@@ -349,14 +368,42 @@ async function renderItem(main, ctx, param) {
   });
 
   // ----- 分野 -----
+  async function addCategory(m, editor) {
+    const draft = {};
+    const error = h("p", { role: "alert" });
+    const added = await openDialog({
+      title: "分野を追加",
+      body: [
+        textField(draft, "ja", "分野名（日本語）", { required: true }),
+        textField(draft, "en", "分野名（英語）", { hint: "空欄の場合は日本語の名前を使います．" }),
+        h("p", { class: "hint" }, "研究を保存すると，ほかの研究でも選べるようになります．"),
+        error,
+      ],
+      actions: [
+        { label: "やめる", value: null },
+        { label: "追加する", primary: true, value: () => {
+          const ja = toSitePunctuation(draft.ja?.trim() || "");
+          const en = draft.en?.trim() || ja;
+          if (!ja) error.textContent = "分野名を書いてください．";
+          else if (Object.values(categories).some((cat) => cat.ja === ja)) error.textContent = "同じ名前の分野があります．";
+          else return { ja, en, tag: en };
+        } },
+      ],
+    });
+    if (!added) return;
+    let n = 1;
+    while (Object.hasOwn(categories, `area-${n}`)) n++;
+    m.category = `area-${n}`;
+    categories[m.category] = added;
+    editor.changed();
+  }
+
   function drawCategory(m, editor) {
     return h("fieldset", { class: "field" }, [
       h("legend", {}, ["分野", h("span", { class: "req" }, "必須")]),
       h("p", { class: "hint" }, "研究紹介ページのどの欄にカードが出るか"),
-      h(
-        "div",
-        { class: "chips" },
-        Object.entries(CATEGORIES).map(([v, cat]) =>
+      h("div", { class: "chips" }, [
+        ...Object.entries(categories).map(([v, cat]) =>
           h("label", { class: "chip" }, [
             h("input", {
               type: "radio",
@@ -370,8 +417,9 @@ async function renderItem(main, ctx, param) {
             }),
             cat.ja,
           ])
-        )
-      ),
+        ),
+        h("button", { type: "button", class: "chip", onclick: () => addCategory(m, editor) }, "＋ 分野を追加"),
+      ]),
     ]);
   }
 

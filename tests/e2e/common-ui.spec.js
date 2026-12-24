@@ -79,6 +79,34 @@ test.describe("文字サイズ", () => {
   });
 });
 
+test("分野が多いときもメニュー内をスクロールして下のリンクを選べる", async ({ page, isMobile }) => {
+  await page.goto("research.html");
+  // 分野が増えたときのリンクを，公開ページと同じ位置に追加する．
+  await page.locator(".global-nav .submenu").evaluate((menu) => {
+    for (let i = 1; i <= 20; i++) {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = `research.html#area-${i}`;
+      link.textContent = `分野${i}`;
+      item.append(link);
+      menu.append(item);
+    }
+  });
+  const nav = await globalNav(page);
+  if (!isMobile) await nav.getByRole("link", { name: "研究紹介", exact: true }).hover();
+  const scrollArea = isMobile ? nav : nav.locator(".submenu");
+  const last = nav.getByRole("link", { name: isMobile ? "就職先" : "分野20", exact: true });
+  await expect(scrollArea).toBeVisible();
+  await expect(last).not.toBeInViewport();
+  await scrollArea.hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await scrollArea.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByRole("banner")).toBeInViewport({ ratio: 1 });
+  await last.click();
+  await expect(page).toHaveURL(isMobile ? /careers\.html$/ : /research\.html#area-20$/);
+});
+
 test.describe("スマホのメニュー", () => {
   test("ハンバーガーメニューを開閉でき，メニューのリンクで移動できる", async ({ page, isMobile }) => {
     test.skip(!isMobile, "スマホの幅だけで出るメニュー");
