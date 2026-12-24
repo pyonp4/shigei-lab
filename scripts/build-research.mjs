@@ -1,20 +1,24 @@
-// content/research/*.md（研究1件が1ファイル）の基本情報を確かめ，
-// 各研究ページの「他の研究」（research:side の印の間）を作り直す．
+// content/research/*.md（研究1件が1ファイル）を確かめ，サイトの次の部分を作り直す
+//   - 各研究ページの「他の研究」（research:side の印の間）
+//   - 研究紹介ページ docs/research.html の分野ごとのカード（research:cards:<分野> の印の間）
+//   - 編集画面で使う研究の一覧 docs/data/research.json
 //
-//   npm run build:research … 研究ページを作り直す（GitHub Actions が保存のたびに自動で実行する）
-//   npm run check:research … 確かめるだけ（研究ページは書き換えない）
+//   npm run build:research … 作り直す（GitHub Actions が保存のたびに自動で実行する）
+//   npm run check:research … 確かめるだけ（サイトのファイルは書き換えない）
 //
-// 「他の研究」には，自分以外の研究（hidden でないもの）が order の順に並ぶ．
-// 問題が1つでもあれば，どのページも書き換えずに失敗にする．
+// 「他の研究」とカードには，hidden でない研究が order の順に並ぶ（「他の研究」は自分以外）．
+// 確かめ方とカードなどの HTML は docs/admin/js/render/research.js にある（編集画面と同じもの）．
+// 問題が1つでもあれば，どのファイルも書き換えずに失敗にする．
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 import sizeOf from "image-size";
-import { esc } from "../docs/admin/js/render/events.js";
+import { CATEGORIES, normalizeResearch, visibleResearch, sideItem, renderCards, researchList } from "../docs/admin/js/render/research.js";
 
 const SRC = "content/research";
 const SITE = "docs";
-const CATEGORIES = ["vision", "iot", "nlp", "ee"];
+const LIST_PAGE = "docs/research.html";
+const JSON_OUT = "docs/data/research.json";
 
 const checkOnly = process.argv.includes("--check");
 
@@ -22,17 +26,6 @@ const errors = [];
 const researches = [];
 const pages = new Map();
 const files = readdirSync(SRC).filter((file) => file.endsWith(".md")).sort();
-
-const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
-// 文字列が必須の項目を確かめる．
-function checkString(value, field, where) {
-  if (typeof value !== "string" || !value.trim()) {
-    errors.push(where + ": " + field + " は空でない文字列にしてください");
-    return false;
-  }
-  return true;
-}
 
 for (const file of files) {
   const where = SRC + "/" + file;
@@ -49,67 +42,42 @@ for (const file of files) {
     errors.push(where + ": 読み取れません（" + e.message.split("\n")[0] + "）");
     continue;
   }
-  if (!isRecord(data)) {
-    errors.push(where + ": front matter は項目名と値の組み合わせで書いてください");
-    continue;
-  }
+  const before = errors.length;
+  const r = normalizeResearch(data, file, where, errors);
+  if (errors.length > before && !r.page) continue;
 
-  for (const field of ["tag_ja", "tag_en", "title_ja", "title_en", "researcher_ja", "researcher_en"]) {
-    checkString(data[field], field, where);
-  }
-
-  if (checkString(data.page, "page", where)) {
-    if (!/^[\w-]+\.html$/.test(data.page)) {
-      errors.push(where + ": page は HTML のファイル名にしてください");
-    } else if (pages.has(data.page)) {
-      errors.push(where + ": page（" + data.page + "）が " + pages.get(data.page) + " と重複しています");
-    } else {
-      pages.set(data.page, where);
-      researches.push(data);
+  if (r.page && /^[\w-]+\.html$/.test(r.page)) {
+    if (pages.has(r.page)) {
+      errors.push(where + ": page（" + r.page + "）が " + pages.get(r.page) + " と重複しています");
+      continue;
     }
+    pages.set(r.page, where);
   }
+  researches.push(r);
 
-  if (!Number.isSafeInteger(data.order) || data.order < 1) {
-    errors.push(where + ": order は正の整数にしてください");
-  }
-  if (typeof data.hidden !== "boolean") {
-    errors.push(where + ": hidden は true または false にしてください");
-  }
-  if (!CATEGORIES.includes(data.category)) {
-    errors.push(where + ": category は " + CATEGORIES.join("・") + " から選んでください");
-  }
-
-  if (!isRecord(data.card)) {
-    errors.push(where + ": card の項目がありません");
-    continue;
-  }
-
-  for (const field of ["title_ja", "title_en", "summary_ja", "summary_en"]) {
-    checkString(data.card[field], "card." + field, where);
-  }
-
-  const image = data.card.image;
-  if (!checkString(image, "card.image", where)) continue;
-  if (!image.startsWith("images/") || image.includes("\\") ||
-      image.split("/").some((part) => part === "" || part === "." || part === "..")) {
-    errors.push(where + ": card.image は images/ から始まる画像のパスにしてください");
-    continue;
-  }
+  // カードの画像がサイトにあるか確かめ，縦横の大きさを調べる
+  const image = r.card.image;
+  if (!image || errors.some((e) => e.startsWith(where + ": card.image"))) continue;
   const path = join(SITE, image);
   try {
     if (!statSync(path, { throwIfNoEntry: false })?.isFile()) {
       errors.push(where + ": card.image（" + image + "）が見つかりません");
       continue;
     }
-    sizeOf(readFileSync(path));
+    const size = sizeOf(readFileSync(path));
+    r.card.width = size.width;
+    r.card.height = size.height;
   } catch {
     errors.push(where + ": card.image（" + image + "）を画像として読み取れません");
   }
 }
 
-// 研究ページを読み，「他の研究」の印が1組だけあることを確かめる．
-const SIDE = /(<!-- research:side:start[^>]*-->)[\s\S]*?([ \t]*<!-- research:side:end -->)/;
 const count = (text, part) => text.split(part).length - 1;
+// 印（<!-- name:start … --> と <!-- name:end -->）が1組だけあるか確かめる
+const markerRe = (name) => new RegExp(`(<!-- ${name}:start[^>]*-->)[\\s\\S]*?([ \\t]*<!-- ${name}:end -->)`);
+const hasMarker = (html, name) => count(html, `<!-- ${name}:start`) === 1 && count(html, `<!-- ${name}:end -->`) === 1 && markerRe(name).test(html);
+
+// 研究ページを読み，「他の研究」の印を確かめる
 const htmls = new Map();
 for (const [page, where] of pages) {
   const path = join(SITE, page);
@@ -120,11 +88,23 @@ for (const [page, where] of pages) {
     errors.push(where + ": 研究ページ（" + path + "）が見つかりません");
     continue;
   }
-  if (count(html, "<!-- research:side:start") !== 1 || count(html, "<!-- research:side:end -->") !== 1 || !SIDE.test(html)) {
+  if (!hasMarker(html, "research:side")) {
     errors.push(path + ": 「他の研究」の印（research:side:start と research:side:end）を1組だけ書いてください");
     continue;
   }
   htmls.set(page, html);
+}
+
+// 研究紹介ページを読み，分野ごとのカードの印を確かめる
+let listHtml = "";
+try {
+  listHtml = readFileSync(LIST_PAGE, "utf8");
+  for (const category of Object.keys(CATEGORIES)) {
+    if (!hasMarker(listHtml, `research:cards:${category}`))
+      errors.push(`${LIST_PAGE}: カードの印（research:cards:${category}:start と research:cards:${category}:end）を1組だけ書いてください`);
+  }
+} catch {
+  errors.push(LIST_PAGE + " が見つかりません");
 }
 
 if (errors.length) {
@@ -138,26 +118,37 @@ if (checkOnly) {
   process.exit(0);
 }
 
-// data-en は表示のときに HTML として読まれるので，2回エスケープする．
-const en = (text) => ` data-en="${esc(esc(text))}"`;
-const sideItem = (r) => [
-  "<li>",
-  `  <a href="${esc(r.page)}">`,
-  `    <span class="research-side__tag"${en(r.tag_en)}>${esc(r.tag_ja)}</span>`,
-  `    <span${en(r.title_en)}>${esc(r.title_ja)}</span>`,
-  "  </a>",
-  "</li>",
-];
+// 印の間を body（行の配列）で入れ替える．行の頭は indent 文字ぶん下げる
+const replaceMarker = (html, name, lines, indent) => {
+  const nl = html.includes("\r\n") ? "\r\n" : "\n";
+  const body = lines.map((line) => (line ? " ".repeat(indent) + line : line) + nl).join("");
+  return html.replace(markerRe(name), (all, start, end) => start + nl + body + end);
+};
+const write = (path, before, next) => {
+  if (next === before) return 0;
+  writeFileSync(path, next);
+  return 1;
+};
 
-const visible = researches.filter((r) => !r.hidden).sort((a, b) => a.order - b.order || a.page.localeCompare(b.page));
+const visible = visibleResearch(researches);
 let changed = 0;
 for (const [page, html] of htmls) {
-  const nl = html.includes("\r\n") ? "\r\n" : "\n";
   const lines = visible.filter((r) => r.page !== page).flatMap(sideItem);
-  const body = lines.map((line) => " ".repeat(12) + line + nl).join("");
-  const next = html.replace(SIDE, (all, start, end) => start + nl + body + end);
-  if (next === html) continue;
-  writeFileSync(join(SITE, page), next);
-  changed += 1;
+  changed += write(join(SITE, page), html, replaceMarker(html, "research:side", lines, 12));
 }
-console.log("研究ページの「他の研究」を作り直しました：" + htmls.size + " ページ（変更 " + changed + " ページ）");
+
+let nextList = listHtml;
+for (const category of Object.keys(CATEGORIES)) {
+  nextList = replaceMarker(nextList, `research:cards:${category}`, renderCards(visible, category).split("\n"), 8);
+}
+changed += write(LIST_PAGE, listHtml, nextList);
+
+let oldJson = "";
+try {
+  oldJson = readFileSync(JSON_OUT, "utf8");
+} catch {
+  // まだないときは新しく作る
+}
+changed += write(JSON_OUT, oldJson, JSON.stringify({ items: researchList(researches) }, null, 2) + "\n");
+
+console.log(`研究のページを作り直しました：研究ページ ${htmls.size} ページ・${LIST_PAGE}・${JSON_OUT}（変更 ${changed} ファイル）`);

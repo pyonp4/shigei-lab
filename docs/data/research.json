@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "page": "research1.html",
+      "title_ja": "手術映像理解による外科手技の定量化",
+      "title_en": "Surgical Video Understanding for Quantifying Surgical Skill",
+      "category": "vision",
+      "order": 1,
+      "hidden": false
+    },
+    {
+      "page": "research2.html",
+      "title_ja": "YOLOv8 を用いた地図画像からの土砂災害警戒区域の推定",
+      "title_en": "Estimation of Sediment Disaster Prone Areas Using YOLOv8 from Map Images",
+      "category": "vision",
+      "order": 2,
+      "hidden": false
+    },
+    {
+      "page": "research3.html",
+      "title_ja": "RGB-D・ステレオカメラを用いた Visual SLAM の自己位置推定精度と安定性の評価",
+      "title_en": "Evaluation of Localization Accuracy and Stability in Visual SLAM Using RGB-D and Stereo Cameras",
+      "category": "vision",
+      "order": 3,
+      "hidden": true
+    },
+    {
+      "page": "research4.html",
+      "title_ja": "インダクタのデータ駆動モデリング",
+      "title_en": "Data-Driven Modeling of Inductors",
+      "category": "ee",
+      "order": 4,
+      "hidden": false
+    },
+    {
+      "page": "research5.html",
+      "title_ja": "熊本城石垣の安定性評価における機械学習を用いた省力化",
+      "title_en": "Streamlining the Stability Assessment of Kumamoto Castle’s Stone Walls Using Machine Learning",
+      "category": "vision",
+      "order": 5,
+      "hidden": true
+    },
+    {
+      "page": "research6.html",
+      "title_ja": "機械学習を用いた微細ひび割れの検出精度向上に関する研究",
+      "title_en": "Research on Improving the Detection Accuracy of Fine Cracks Using Machine Learning",
+      "category": "vision",
+      "order": 6,
+      "hidden": false
+    }
+  ]
+}
