@@ -6,6 +6,17 @@ import sys
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # Windows では .js が text/plain になることがあり，編集画面（type="module" の JavaScript）が動かなくなるので決めておく
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".js": "text/javascript",
+        ".mjs": "text/javascript",
+        ".json": "application/json",
+        ".svg": "image/svg+xml",
+        ".md": "text/markdown; charset=utf-8",
+        ".yml": "text/yaml; charset=utf-8",
+    }
+
     def log_message(self, format, *args):
         pass  # 1件ごとの記録は出さない
 
