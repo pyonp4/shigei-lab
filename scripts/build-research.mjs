@@ -20,7 +20,7 @@ import sanitizeHtml from "sanitize-html";
 import * as cheerio from "cheerio";
 import {
   CATEGORIES, normalizeResearch, visibleResearch, sideItem, renderCards, researchList,
-  BODY_TAGS, BODY_ATTRS, BODY_CLASSES, checkBodyElement, esc, bodyImageSrc, toSitePunctuation, renderArticle, pageValues, fillTemplate,
+  BODY_TAGS, BODY_ATTRS, BODY_CLASSES, LEFT_BOLD, checkBodyElement, esc, bodyImageSrc, toSitePunctuation, renderArticle, pageValues, fillTemplate,
 } from "../docs/admin/js/render/research.js";
 
 const SRC = "content/research";
@@ -54,7 +54,7 @@ function imageSize(src, where, label) {
 
 // 本文（Markdown）を，サイトに出す HTML にする．規則は編集画面の docs/admin/js/render/research-body.js と同じ（どちらかを変えたら，もう一方も変える）
 //  - 使ってよいタグ・属性だけか確かめる（ほかのものがあればエラー）．念のため sanitize-html でも使ってよいものだけを残す
-//  - h1→h2，h4→h3，b→strong，i→em
+//  - h1→h2，h4→h3，b→strong，i→em．「**太字：**説明」のように太字にならずに残った **…** も太字にする
 //  - <div class="point-list"> で囲んだ箇条書きは，枠線の付いた箇条書き（<ul class="point-list">）にする
 //  - 箇条書きの1項目が <span lang="en"> だけのときは，項目（<li>）に lang="en" を付ける
 //  - 画像だけの段落は図（<figure>）にし，画像の title（![説明](場所 "図の説明") の "…"）を図の説明（<figcaption>）にする．縦横の大きさを付ける
@@ -91,6 +91,16 @@ function renderBody(markdown, lang, where) {
     $(kids[0]).addClass("point-list");
     $(el).replaceWith(kids[0]);
   });
+
+  // 太字にならずに残った **…** を太字にする（コードの中はそのまま）
+  const fixBold = (node) => {
+    if (node.type === "text" && LEFT_BOLD.test(node.data)) {
+      LEFT_BOLD.lastIndex = 0;
+      $(node).replaceWith(esc(node.data).replace(LEFT_BOLD, "<strong>$1</strong>"));
+    } else if (node.type === "tag" && node.tagName !== "code") [...(node.children || [])].forEach(fixBold);
+    LEFT_BOLD.lastIndex = 0;
+  };
+  $.root().contents().toArray().forEach(fixBold);
 
   // 箇条書きの1項目がまるごと英語（<span lang="en">…</span> だけ）のときは，項目に lang="en" を付ける（番号も英語の字形にする）
   $("li").each((i, el) => {

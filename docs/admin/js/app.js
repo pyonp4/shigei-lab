@@ -24,6 +24,7 @@ const NAV = [
     items: [
       { id: "news", module: "news", label: "ラボニュース", icon: "news" },
       { id: "members", module: "members", label: "メンバー", icon: "people" },
+      { id: "research", module: "research", label: "研究", icon: "flask" },
       { id: "careers", module: "careers", label: "就職先", icon: "briefcase" },
       { id: "events", module: "events", label: "行事紹介", icon: "calendar" },
     ],
