@@ -1,0 +1,79 @@
+name: Cloudflare Worker のデプロイ
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloudflare-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: cloudflare-production
+      url: https://shigei-lab-auth.shigei-pluto.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Worker の構文を確認する
+        run: node --check auth-worker/worker.js
+
+      - name: Worker をデプロイする
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID を登録してください}"
+          : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN を登録してください}"
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers"
+          worker="shigei-lab-auth"
+
+          cloudflare() {
+            local response
+            if ! response=$(curl --silent --show-error --fail-with-body --max-time 60 \
+              --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$@") ||
+              ! jq -e '.success == true' >/dev/null <<< "$response"; then
+              jq -r '.errors[]? | "Cloudflare API error \(.code): \(.message)"' <<< "$response" >&2 || true
+              return 1
+            fi
+            jq -c '.result' <<< "$response"
+          }
+
+          # 最新バージョンが本番で稼働していることを確かめる．未公開の設定を巻き込まないため．
+          deployments=$(cloudflare "$api/scripts/$worker/deployments")
+          if ! active_version=$(jq -er '.deployments[0].versions | select(length == 1 and .[0].percentage == 100) | .[0].version_id' <<< "$deployments"); then
+            echo "::error::Cloudflare で一つのバージョンが100%公開されていることを確認してください"
+            exit 1
+          fi
+          latest_url="$api/workers/$worker/versions/latest"
+          latest_version=$(cloudflare "$latest_url" | jq -er '.id')
+          if [[ "$active_version" != "$latest_version" ]]; then
+            echo "::error::Cloudflare の最新バージョンが未公開です。公開中のバージョンと設定を確認してください"
+            exit 1
+          fi
+
+          # JSON Merge Patch でコードを差し替える．省略した秘密情報・変数・KV などの設定は引き継がれる．
+          payload=$(jq -n --rawfile code auth-worker/worker.js --arg commit "$GITHUB_SHA" '{
+            main_module: "worker.js",
+            modules: [{
+              name: "worker.js",
+              content_type: "application/javascript+module",
+              content_base64: ($code | @base64)
+            }],
+            annotations: {"workers/message": ("GitHub Actions: " + $commit)}
+          }')
+          version=$(cloudflare --request PATCH --header "Content-Type: application/json" \
+            --data-binary "$payload" "$latest_url?deploy=true" | jq -er '.id')
+          echo "デプロイしたバージョン: $version"
