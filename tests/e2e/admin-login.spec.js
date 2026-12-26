@@ -172,3 +172,71 @@ test("管理者のダッシュボードに，GitHub への保存に使ってい�
   await expect(page.getByText(/GitHub への保存に使っている鍵：個人用アクセストークン/)).toBeVisible();
   await expect(page.getByText(/研究室用の GitHub の鍵が\d+日後/)).toBeVisible();
 });
+
+async function submitLogin(page, id) {
+  await page.getByLabel("ログインID").fill(id);
+  await page.getByLabel("パスワード", { exact: true }).fill("e2e-password-not-real");
+  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+}
+
+test("5回目の失敗で直ちにロックを案内し，管理者が解除したら再ログインできる", async ({ page }) => {
+  const editor = { id: "e2e-editor", name: "テスト 編集者", role: "editor" };
+  const admin = { id: "boss", name: "テスト 管理者", role: "admin" };
+  let failures = 0;
+  let locked = false;
+  let unlocked = false;
+  let current;
+  await mockWorker(page, {
+    "POST /auth/login": ({ body }) => {
+      current = JSON.parse(body).id === admin.id ? admin : editor;
+      if (current === admin || unlocked) return { body: { token: PASSWORD_SESSION, user: current } };
+      if (!locked && ++failures < 5) return { status: 401, body: { error: "wrong", message: "ログインIDかパスワードが違います" } };
+      locked = true;
+      return { status: 429, body: { error: "locked", message: "このログインIDを15分間ロックしました．15分後にもう一度試してください．急ぐ場合は編集画面の管理者に連絡してください．" } };
+    },
+    "GET /auth/me": () => me(current, { via: "password" }),
+    "GET /accounts": () => ({ body: { me: admin.id, items: [admin, { ...editor, locked }] } }),
+    "PATCH /accounts/e2e-editor": ({ body }) => {
+      expect(JSON.parse(body)).toEqual({ unlock: true });
+      locked = false;
+      unlocked = true;
+      return { body: { user: editor } };
+    },
+    "POST /auth/logout": { body: { ok: true } },
+  });
+  await page.goto("admin/");
+  for (let i = 0; i < 4; i++) {
+    await submitLogin(page, editor.id);
+    await expect(page.getByText("ログインIDかパスワードが違います．")).toBeVisible();
+    await expect(page.getByLabel("パスワード", { exact: true })).toHaveValue("");
+  }
+  await submitLogin(page, editor.id);
+  await expect(page.getByText("このログインIDを15分間ロックしました．15分後にもう一度試してください．急ぐ場合は編集画面の管理者に連絡してください．")).toBeVisible();
+  await submitLogin(page, admin.id);
+  await expect(page.getByRole("heading", { name: "ダッシュボード" })).toBeVisible();
+  const menu = page.getByRole("button", { name: "メニュー" });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name: "アカウント", exact: true }).click();
+  await expect(page.getByText("ロック中（失敗が続いたため）")).toBeVisible();
+  await page.getByRole("button", { name: "ロックを解く" }).click();
+  await expect(page.getByText("ロック中（失敗が続いたため）")).toHaveCount(0);
+  await page.getByRole("button", { name: "ログアウト" }).click();
+  await submitLogin(page, editor.id);
+  await expect(page.getByRole("heading", { name: "ダッシュボード" })).toBeVisible();
+  await expect(navLink(page, "accounts")).toHaveCount(0);
+});
+
+for (const [status, error, message] of [
+  [429, "rate", "このネットワークからのログインが集中しています．1分ほど待ってから，もう一度ログインしてください．"],
+  [503, "unavailable", "ただいまログインの制限を確認できません．しばらくしてからもう一度試してください．"],
+]) {
+  test(`ログイン制限の応答（${status}）を案内し，自動で再送しない`, async ({ page }) => {
+    const calls = await mockWorker(page, { "POST /auth/login": { status, body: { error, message } } });
+    await page.goto("admin/");
+    await submitLogin(page, "e2e-editor");
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    await expect(page.getByLabel("パスワード", { exact: true })).toHaveValue("");
+    await expect(page.getByRole("button", { name: "ログイン", exact: true })).toBeEnabled();
+    expect(calls.filter((c) => c.path === "/auth/login")).toHaveLength(1);
+  });
+}

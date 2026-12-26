@@ -543,7 +543,7 @@ async function receiveContact(request, env, note) {
 async function underLimit(limiter, ip) {
   try {
     const { success } = await limiter.limit({ key: ip || "unknown" });
-    return success === true;
+    return typeof success === "boolean" ? success : null;
   } catch {
     return null;
   }
@@ -810,8 +810,9 @@ const getUser = async (env, id) => {
 };
 const putUser = (env, u) =>
   env.ACCOUNTS.put(`user:${u.id}`, JSON.stringify(u), {
-    metadata: { name: u.name, role: u.role, inbox: !!u.inbox, created: u.created, lastLogin: u.lastLogin || null, mustChange: !!u.mustChange },
+    metadata: { generation: u.generation, name: u.name, role: u.role, inbox: !!u.inbox, created: u.created, lastLogin: u.lastLogin || null, mustChange: !!u.mustChange },
   });
+const loginRecordKey = (u) => `last-login:${u.id}:${u.generation || u.created}`;
 const publicUser = (u) => ({ id: u.id, name: u.name, role: u.role, inbox: !!u.inbox, mustChange: !!u.mustChange });
 async function listUsers(env) {
   const out = [];
@@ -838,10 +839,11 @@ const githubSessionKey = async (login, token) => `gsess:${login}:${await sha256(
 const githubLogName = (login) => `github:${String(login).toLowerCase()}`;
 const logName = (s) => (s.via === "github" ? githubLogName(s.user.id) : s.user.id);
 
-async function newSession(env, id) {
+async function newSession(env, user) {
+  const id = user.id;
   const token = `sl_${id}.${b64url(randomBytes(32))}`;
   const now = Date.now();
-  await env.ACCOUNTS.put(await sessionKey(id, token), JSON.stringify({ created: now, seen: now }), { expirationTtl: SESSION_IDLE / 1000 });
+  await env.ACCOUNTS.put(await sessionKey(id, token), JSON.stringify({ created: now, seen: now, generation: user.generation, credential: user.salt }), { expirationTtl: SESSION_IDLE / 1000 });
   return token;
 }
 // GitHub でログインした人のセッション．GitHub の合言葉は持たず，名前と番号だけを覚える
@@ -869,7 +871,8 @@ async function readSession(request, env) {
   const s = JSON.parse(raw);
   const now = Date.now();
   const user = via === "github" ? (typeof s.login === "string" && Number.isInteger(s.id) ? githubUser(s) : null) : await getUser(env, m[2]);
-  if (!user || now - s.created > SESSION_MAX || now - s.seen > SESSION_IDLE) {
+  const stale = via === "password" && user && (s.generation !== user.generation || (s.credential && s.credential !== user.salt));
+  if (!user || stale || now - s.created > SESSION_MAX || now - s.seen > SESSION_IDLE) {
     await env.ACCOUNTS.delete(key);
     return null;
   }
@@ -924,18 +927,162 @@ async function readBody(request) {
   }
 }
 
-// 同じところ（IP）からの失敗の回数
-const ipKey = async (request) => `ipfail:${(await sha256(request.headers.get("cf-connecting-ip") || "")).slice(0, 32)}`;
-async function tooManyFromIp(request, env) {
-  return (Number(await env.ACCOUNTS.get(await ipKey(request))) || 0) >= IP_LIMIT;
+// 全拠点で1つの DO を使う．照合中の要求は attempts に置き，解除・削除時に無効にする．
+// ID は最後の失敗から15分，IP は失敗ごとに15分．初期設定は IP だけを数える．
+const LOCK_MS = LOCK_SECONDS * 1000;
+const CLEANUP_INTERVAL = 5 * 60 * 1000;
+const cleanupTime = (expires) => Math.ceil(expires / CLEANUP_INTERVAL) * CLEANUP_INTERVAL;
+
+export class LoginLimiter {
+  constructor(ctx) {
+    this.storage = ctx.storage;
+    this.sql = this.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS failures (id TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS ip_failures (ip TEXT NOT NULL, expires INTEGER NOT NULL)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS ip_window ON ip_failures(ip, expires)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS attempts (attempt TEXT PRIMARY KEY, id TEXT, ip TEXT NOT NULL, expires INTEGER NOT NULL)");
+    for (const table of ["attempts", "failures", "ip_failures"]) {
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS ${table}_expires ON ${table}(expires)`);
+    }
+  }
+
+  async fetch(request) {
+    const { action, id, ip, attempt, success } = await request.json();
+    if (action === "list") {
+      const rows = this.sql.exec("SELECT id FROM failures WHERE count >= ? AND expires > ?", LOCK_AFTER, Date.now()).toArray();
+      return Response.json({ locked: rows.map((row) => row.id) });
+    }
+    if (action === "clear") {
+      this.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM failures WHERE id = ?", id);
+        this.sql.exec("DELETE FROM attempts WHERE id = ?", id);
+      });
+      return Response.json({ ok: true });
+    }
+    // 通信が途切れた照合も，次のアクセスがなくても片付ける．
+    const alarm = await this.storage.getAlarm();
+    const result = this.storage.transactionSync(() => {
+      const time = Date.now();
+      if (action === "begin") {
+        const blocked = this.blocked(id, ip, time);
+        if (blocked) return blocked;
+        const key = crypto.randomUUID();
+        this.sql.exec("INSERT INTO attempts VALUES (?, ?, ?, ?)", key, id, ip, time + LOCK_MS);
+        return { attempt: key };
+      }
+      if (action !== "finish" || typeof success !== "boolean") throw new Error("invalid action");
+      const pending = this.sql.exec("SELECT id, ip FROM attempts WHERE attempt = ? AND expires > ?", attempt, time).toArray()[0];
+      if (!pending) return { error: "unavailable" };
+      this.sql.exec("DELETE FROM attempts WHERE attempt = ?", attempt);
+      const blocked = this.blocked(pending.id, pending.ip, time);
+      if (blocked) return blocked;
+      if (success) {
+        if (pending.id !== null) this.sql.exec("DELETE FROM failures WHERE id = ?", pending.id);
+        return { ok: true };
+      }
+      const expires = time + LOCK_MS;
+      this.sql.exec("INSERT INTO ip_failures VALUES (?, ?)", pending.ip, expires);
+      if (pending.id !== null) {
+        this.sql.exec(
+          "INSERT INTO failures VALUES (?, 1, ?) ON CONFLICT(id) DO UPDATE SET count = CASE WHEN expires <= ? THEN 1 ELSE count + 1 END, expires = excluded.expires",
+          pending.id, expires, time
+        );
+      }
+      // 5回目の ID ロックはその場で知らせる．IP 制限は次の試行から適用する．
+      if (pending.id !== null && this.lockedUntil(pending.id, time)) {
+        return { error: "locked", retry: LOCK_SECONDS, justLocked: true };
+      }
+      return { ok: true };
+    });
+    if (alarm === null && (result.attempt || action === "finish")) {
+      await this.storage.setAlarm(cleanupTime(Date.now() + LOCK_MS));
+    }
+    return Response.json(result);
+  }
+
+  lockedUntil(id, now) {
+    return this.sql.exec("SELECT expires FROM failures WHERE id = ? AND count >= ? AND expires > ?", id, LOCK_AFTER, now).toArray()[0]?.expires;
+  }
+
+  blocked(id, ip, now) {
+    const until = id === null ? null : this.lockedUntil(id, now);
+    if (until) return { error: "locked", retry: Math.ceil((until - now) / 1000) };
+    const window = this.sql.exec("SELECT count(*) AS total, min(expires) AS first FROM ip_failures WHERE ip = ? AND expires > ?", ip, now).toArray()[0];
+    if (window.total >= IP_LIMIT) return { error: "too_many", retry: Math.ceil((window.first - now) / 1000) };
+    return null;
+  }
+
+  async alarm() {
+    const now = Date.now();
+    const next = this.storage.transactionSync(() => {
+      let earliest = Infinity;
+      for (const table of ["attempts", "failures", "ip_failures"]) {
+        this.sql.exec(`DELETE FROM ${table} WHERE expires <= ?`, now);
+        const { expires } = this.sql.exec(`SELECT min(expires) AS expires FROM ${table}`).toArray()[0];
+        if (expires !== null) earliest = Math.min(earliest, expires);
+      }
+      return earliest;
+    });
+    if (Number.isFinite(next)) await this.storage.setAlarm(cleanupTime(next));
+  }
 }
-async function countIpFailure(request, env) {
-  const key = await ipKey(request);
-  const n = (Number(await env.ACCOUNTS.get(key)) || 0) + 1;
-  await env.ACCOUNTS.put(key, String(n), { expirationTtl: LOCK_SECONDS });
+
+async function loginLimit(env, data) {
+  try {
+    const ns = env.LOGIN_LIMITER;
+    const stub = ns.get(ns.idFromName("site"));
+    const res = await stub.fetch("https://limiter/", { method: "POST", body: JSON.stringify(data) });
+    if (res.ok) return await res.json();
+  } catch {
+    // 制限を確認できないときは認証を通さない．例外の中身は記録しない．
+  }
+  return null;
 }
-const tooMany = (request, env) =>
-  json(request, env, { error: "too_many", message: "失敗が続いたため，しばらく受け付けません．15分ほどたってからもう一度試してください" }, 429);
+
+function loginUnavailable(request, env) {
+  console.log(JSON.stringify({ loginLimit: "unavailable" }));
+  return json(request, env, { error: "unavailable", message: "ただいまログインの制限を確認できません．しばらくしてからもう一度試してください．" }, 503);
+}
+
+function loginBlocked(request, env, result) {
+  const messages = {
+    rate: "このネットワークからのログインが集中しています．1分ほど待ってから，もう一度ログインしてください．",
+    locked: result?.justLocked
+      ? "このログインIDを15分間ロックしました．15分後にもう一度試してください．急ぐ場合は編集画面の管理者に連絡してください．"
+      : "このログインIDはロック中です．しばらくしてからもう一度試してください．急ぐ場合は編集画面の管理者に連絡してください．",
+    too_many: "このネットワークからの失敗が続いています．15分ほど待ってから，もう一度試してください．",
+  };
+  const error = result?.error;
+  if (!Object.hasOwn(messages, error) || !Number.isInteger(result.retry) || result.retry < 1) return loginUnavailable(request, env);
+  console.log(JSON.stringify({ loginLimit: error }));
+  return withRetry(json(request, env, { error, message: messages[error] }, 429), result.retry);
+}
+
+async function loginIp(request, env) {
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip || !env.LOGIN_IP_SECRET) return null;
+  try {
+    const key = await crypto.subtle.importKey("raw", enc.encode(env.LOGIN_IP_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(ip))));
+  } catch {
+    return null;
+  }
+}
+
+async function beginLogin(request, env, ip, id = null) {
+  const result = await loginLimit(env, { action: "begin", ip, id: id === null ? null : await sha256(id) });
+  return typeof result?.attempt === "string" ? result.attempt : loginBlocked(request, env, result);
+}
+
+async function finishLogin(request, env, attempt, success) {
+  const result = await loginLimit(env, { action: "finish", attempt, success });
+  return result?.ok === true ? null : loginBlocked(request, env, result);
+}
+
+async function clearLogin(env, id) {
+  const result = await loginLimit(env, { action: "clear", id: await sha256(id) });
+  return result?.ok === true;
+}
 
 // ===== 操作の記録 =====
 const LOG_DAYS = 365;
@@ -955,6 +1102,9 @@ async function auth(request, url, env) {
   if (request.method !== "GET" && !originOk(request, env)) return json(request, env, { error: "origin", message: "この画面からは使えません" }, 403);
   const path = url.pathname;
 
+  if (request.method === "POST" && (path === "/auth/login" || path === "/auth/setup") && env.LOGIN_PAUSED === "1") {
+    return json(request, env, { error: "unavailable", message: "ただいまメンテナンス中です．しばらくしてからもう一度試してください．" }, 503);
+  }
   if (path === "/auth/login" && request.method === "POST") return passwordLogin(request, env);
   if (path === "/auth/github" && request.method === "POST") return githubExchange(request, env);
   if (path === "/auth/setup" && request.method === "GET") {
@@ -986,31 +1136,42 @@ async function auth(request, url, env) {
 }
 
 async function passwordLogin(request, env) {
-  if (await tooManyFromIp(request, env)) return tooMany(request, env);
+  const ip = await loginIp(request, env);
+  if (!ip) return loginUnavailable(request, env);
+  const allowed = await underLimit(env.LOGIN_TRY, ip);
+  if (allowed === null) return loginUnavailable(request, env);
+  if (!allowed) return loginBlocked(request, env, { error: "rate", retry: RETRY_SECONDS });
   const body = await readBody(request);
   if (!body) return json(request, env, { error: "bad_request", message: "ログインIDとパスワードを入れてください" }, 400);
   const id = String(body.id || "").trim().toLowerCase().slice(0, 64);
   const password = String(body.password || "");
-  const lockKey = `lock:${id}`;
-  const fails = Number(await env.ACCOUNTS.get(lockKey)) || 0;
-  if (fails >= LOCK_AFTER) {
-    return json(request, env, { error: "locked", message: "このログインIDは，失敗が続いたため15分ほどロックしています．急ぐときは管理者に解いてもらってください" }, 429);
-  }
+  const attempt = await beginLogin(request, env, ip, id);
+  if (attempt instanceof Response) return attempt;
   const user = await getUser(env, id);
   // ID がないときも同じだけ時間をかけ，ID があるかどうかを見分けられないようにする
-  const ok = user ? await checkPassword(user, password) : (await hashPassword(password, "no-such-user", iterations(env)), false);
+  const record = user ? JSON.parse(await env.ACCOUNTS.get(loginRecordKey(user))) : null;
+  const upgraded = record?.credential === user?.salt ? record?.upgraded : null;
+  const ok = user ? await checkPassword(upgraded || user, password) : (await hashPassword(password, "no-such-user", iterations(env)), false);
+  const denied = await finishLogin(request, env, attempt, ok);
+  if (denied) return denied;
   if (!ok) {
-    await env.ACCOUNTS.put(lockKey, String(fails + 1), { expirationTtl: LOCK_SECONDS });
-    await countIpFailure(request, env);
-    await writeLog(env, id || "（空）", "login_fail");
+    await writeLog(env, ID_RULE.test(id) ? id : "（不正なID）", "login_fail");
     return json(request, env, { error: "wrong", message: "ログインIDかパスワードが違います" }, 401);
   }
-  if (fails) await env.ACCOUNTS.delete(lockKey);
-  user.lastLogin = new Date().toISOString();
-  // 混ぜる回数を変えたときは，ログインしたときに作り直す
-  if (user.iter !== iterations(env)) Object.assign(user, await makeHash(password, env));
-  await putUser(env, user);
-  const token = await newSession(env, id);
+  // 古い照合結果が戻っても，削除済み・再登録済みのアカウント本体を書き戻さない．
+  const updated = (upgraded || user).iter === iterations(env) ? upgraded : await makeHash(password, env);
+  await env.ACCOUNTS.put(loginRecordKey(user), JSON.stringify({
+    at: new Date().toISOString(), credential: user.salt, upgraded: updated,
+  }));
+  const current = await getUser(env, id);
+  if (!current || current.generation !== user.generation) {
+    await env.ACCOUNTS.delete(loginRecordKey(user));
+    return json(request, env, { error: "login", message: "アカウントが変更されました．もう一度ログインしてください．" }, 401);
+  }
+  if (current.salt !== user.salt) {
+    return json(request, env, { error: "login", message: "パスワードが変更されました．もう一度ログインしてください．" }, 401);
+  }
+  const token = await newSession(env, user);
   await writeLog(env, id, "login");
   return json(request, env, { token, user: publicUser(user) });
 }
@@ -1040,12 +1201,19 @@ async function githubExchange(request, env) {
 
 async function setup(request, env) {
   if (!env.SETUP_CODE) return json(request, env, { error: "not_configured", message: "最初の設定は使えません（SETUP_CODE が入っていません）" }, 403);
-  if (await tooManyFromIp(request, env)) return tooMany(request, env);
-  if ((await adminCount(env)) > 0) return json(request, env, { error: "exists", message: "管理者はもういます．ログインしてください" }, 409);
-  const body = await readBody(request);
+  const ip = await loginIp(request, env);
+  if (!ip) return loginUnavailable(request, env);
+  const attempt = await beginLogin(request, env, ip);
+  if (attempt instanceof Response) return attempt;
+  // 管理者がいるときや入力が読めないときは，合言葉の失敗に数えず照合を終える．
+  const exists = (await adminCount(env)) > 0;
+  const body = exists ? null : await readBody(request);
+  const valid = !body || sameText(await sha256(String(body.code || "")), await sha256(env.SETUP_CODE));
+  const denied = await finishLogin(request, env, attempt, valid);
+  if (denied) return denied;
+  if (exists) return json(request, env, { error: "exists", message: "管理者はもういます．ログインしてください" }, 409);
   if (!body) return json(request, env, { error: "bad_request", message: "入力が読めませんでした" }, 400);
-  if (!sameText(await sha256(String(body.code || "")), await sha256(env.SETUP_CODE))) {
-    await countIpFailure(request, env);
+  if (!valid) {
     await writeLog(env, "（最初の設定）", "setup_fail");
     return json(request, env, { error: "wrong_code", message: "最初の設定の合言葉（SETUP_CODE）が違います" }, 401);
   }
@@ -1055,10 +1223,11 @@ async function setup(request, env) {
     ? "ログインIDは半角の英小文字・数字・「-」「_」で3〜32文字にしてください"
     : nameProblem(name) || passwordProblem(String(body.password || ""), id);
   if (problem) return json(request, env, { error: "invalid", message: problem }, 400);
-  const user = { id, name, role: "admin", created: new Date().toISOString(), lastLogin: new Date().toISOString(), mustChange: false, ...(await makeHash(String(body.password), env)) };
+  const user = { id, generation: crypto.randomUUID(), name, role: "admin", created: new Date().toISOString(), lastLogin: new Date().toISOString(), mustChange: false, ...(await makeHash(String(body.password), env)) };
+  if (!(await clearLogin(env, id))) return loginUnavailable(request, env);
   await putUser(env, user);
   await writeLog(env, id, "setup", `${name}（管理者）`);
-  return json(request, env, { token: await newSession(env, id), user: publicUser(user) });
+  return json(request, env, { token: await newSession(env, user), user: publicUser(user) });
 }
 
 async function changePassword(request, env) {
@@ -1079,7 +1248,7 @@ async function changePassword(request, env) {
   // ほかの端末でのログインもすべて切り，この画面には新しい合言葉を渡す
   await deleteSessions(env, user.id);
   await writeLog(env, user.id, "password_change");
-  return json(request, env, { token: await newSession(env, user.id), user: publicUser(user) });
+  return json(request, env, { token: await newSession(env, user), user: publicUser(user) });
 }
 
 // ===== /accounts（管理者だけ） =====
@@ -1094,8 +1263,14 @@ async function accounts(request, url, env) {
   if (url.pathname === "/accounts") {
     if (request.method === "GET") {
       const users = await listUsers(env);
+      const result = await loginLimit(env, { action: "list" });
+      if (!Array.isArray(result?.locked)) return loginUnavailable(request, env);
+      const locked = new Set(result.locked);
       const items = await Promise.all(
-        users.map(async (u) => ({ ...u, inbox: !!u.inbox, locked: (Number(await env.ACCOUNTS.get(`lock:${u.id}`)) || 0) >= LOCK_AFTER }))
+        users.map(async (u) => {
+          const record = JSON.parse(await env.ACCOUNTS.get(loginRecordKey(u)));
+          return { ...publicUser(u), created: u.created, lastLogin: record?.at || u.lastLogin, locked: locked.has(await sha256(u.id)) };
+        })
       );
       items.sort((a, b) => String(a.created).localeCompare(String(b.created)));
       return json(request, env, { items, me });
@@ -1113,7 +1288,8 @@ async function accounts(request, url, env) {
       if (await getUser(env, id)) return json(request, env, { error: "exists", message: "このログインIDはもう使われています" }, 409);
       const password = tempPassword();
       const inbox = body.inbox === true;
-      const user = { id, name, role, inbox, created: new Date().toISOString(), lastLogin: null, mustChange: true, ...(await makeHash(password, env)) };
+      const user = { id, generation: crypto.randomUUID(), name, role, inbox, created: new Date().toISOString(), lastLogin: null, mustChange: true, ...(await makeHash(password, env)) };
+      if (!(await clearLogin(env, id))) return loginUnavailable(request, env);
       await putUser(env, user);
       await writeLog(env, me, "account_create", `${id}（${name}・${ROLES[role]}${inbox ? "・お問い合わせ担当" : ""}）`);
       return json(request, env, { user: publicUser(user), password });
@@ -1148,16 +1324,16 @@ async function accounts(request, url, env) {
       if (body.inbox !== !!user.inbox) changes.push(body.inbox ? "お問い合わせ担当にする" : "お問い合わせ担当から外す");
       user.inbox = body.inbox;
     }
+    if (body.unlock) {
+      if (!(await clearLogin(env, id))) return loginUnavailable(request, env);
+      changes.push("ロックを解除");
+    }
     let password = null;
     if (body.resetPassword) {
       password = tempPassword();
       Object.assign(user, await makeHash(password, env), { mustChange: true });
       await deleteSessions(env, id);
       changes.push("仮のパスワードを出し直し");
-    }
-    if (body.unlock) {
-      await env.ACCOUNTS.delete(`lock:${id}`);
-      changes.push("ロックを解除");
     }
     await putUser(env, user);
     if (changes.length) await writeLog(env, me, "account_update", `${id}：${changes.join("，")}`);
@@ -1166,8 +1342,9 @@ async function accounts(request, url, env) {
   if (request.method === "DELETE") {
     if (id === me) return json(request, env, { error: "self", message: "自分のアカウントは削除できません．ほかの管理者に頼んでください" }, 400);
     if (await lastAdmin()) return json(request, env, { error: "last_admin", message: "管理者が1人もいなくなるので，削除できません" }, 400);
+    if (!(await clearLogin(env, id))) return loginUnavailable(request, env);
     await env.ACCOUNTS.delete(`user:${id}`);
-    await env.ACCOUNTS.delete(`lock:${id}`);
+    await env.ACCOUNTS.delete(loginRecordKey(user));
     await deleteSessions(env, id);
     await writeLog(env, me, "account_delete", `${id}（${user.name}）`);
     return json(request, env, { ok: true });

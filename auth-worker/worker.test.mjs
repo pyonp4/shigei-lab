@@ -5,7 +5,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { generateKeyPairSync, verify as cryptoVerify, createHash } from "node:crypto";
-import worker, { ContactQuota } from "./worker.js";
+import worker, { ContactQuota, LoginLimiter } from "./worker.js";
 
 const ORIGIN = "https://pyonp4.github.io";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -66,6 +66,9 @@ function fakeLimiter(limit) {
 function fakeStorage(db = new DatabaseSync(":memory:")) {
   return {
     db,
+    alarmAt: null,
+    async getAlarm() { return this.alarmAt; },
+    async setAlarm(at) { this.alarmAt = at; },
     sql: {
       exec(query, ...params) {
         const stmt = db.prepare(query);
@@ -87,12 +90,12 @@ function fakeStorage(db = new DatabaseSync(":memory:")) {
   };
 }
 
-// CONTACT_QUOTA の偽物．本物の ContactQuota を1つだけ作って，そこへ送る
-function fakeQuotaNamespace(storage = fakeStorage()) {
+// Durable Object の偽物．本物のクラスを1つだけ作って，そこへ送る
+function fakeNamespace(ObjectClass, storage = fakeStorage()) {
   const ns = {
     storage,
     broken: false,
-    object: new ContactQuota({ storage }),
+    object: new ObjectClass({ storage }),
     idFromName: (name) => name,
     get: (id) => ({
       fetch: async (url, init) => {
@@ -119,7 +122,11 @@ beforeEach(() => {
     TURNSTILE_SECRET_KEY: "secret-for-test",
     CONTACT_TRY: fakeLimiter(5),
     CONTACT_SEND: fakeLimiter(1),
-    CONTACT_QUOTA: fakeQuotaNamespace(),
+    CONTACT_QUOTA: fakeNamespace(ContactQuota),
+    LOGIN_LIMITER: fakeNamespace(LoginLimiter),
+    LOGIN_TRY: fakeLimiter(120),
+    LOGIN_IP_SECRET: "test-only-key",
+    PBKDF2_ITER: "10000",
   };
   siteverify = { success: true, hostname: "pyonp4.github.io", action: "contact", "error-codes": [] };
   siteverifyCalls = [];
@@ -318,7 +325,7 @@ test("サイト全体で 1日の上限（CONTACT_DAILY_LIMIT）を超えたら�
 test("CONTACT_DAILY_LIMIT がないか，おかしな値なら 100件", async () => {
   for (const v of [undefined, "", "abc", "0", "-5", "1.5"]) {
     env.CONTACT_DAILY_LIMIT = v;
-    env.CONTACT_QUOTA = fakeQuotaNamespace();
+    env.CONTACT_QUOTA = fakeNamespace(ContactQuota);
     const db = env.CONTACT_QUOTA.storage.db;
     db.exec("CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, used INTEGER NOT NULL)");
     db.prepare("INSERT INTO days (day, used) VALUES (?, 99)").run(new Date().toISOString().slice(0, 10));
@@ -549,12 +556,12 @@ async function loginAsGithub(login, id, { created = Date.now(), seen = created, 
   env.ACCOUNTS.store.set(`gsess:${lower}:${await sha256hex(token)}`, { value: JSON.stringify({ created, seen, login, id, name }) });
   return token;
 }
-async function call(path, { token, method = "GET", body } = {}) {
-  const headers = { origin: ORIGIN };
+async function call(path, { token, method = "GET", body, ip = "192.0.2.1" } = {}) {
+  const headers = { origin: ORIGIN, "cf-connecting-ip": ip };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body) headers["content-type"] = "application/json";
   const res = await worker.fetch(new Request(`https://w.example${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined }), env);
-  return { status: res.status, data: await res.json().catch(() => null) };
+  return { status: res.status, data: await res.json().catch(() => null), retry: res.headers.get("retry-after") };
 }
 
 test("保管：既読・未読を切り替えても，期限を付けない", async () => {
@@ -1214,4 +1221,226 @@ test("Worker が返すお知らせの HTML には，すべてを止める CSP �
   assert.match(csp, /frame-ancestors 'none'/);
   assert.doesNotMatch(csp, /script-src/);
   assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+});
+
+// ===== パスワードログインの制限（#153） =====
+const tryLogin = (id = "writer", password = "wrong-for-test", ip) =>
+  call("/auth/login", { method: "POST", body: { id, password }, ip });
+const trySetup = (code = "wrong-for-test") =>
+  call("/auth/setup", { method: "POST", body: { code, id: "boss", name: "管理者", password: "example-password" } });
+
+async function makeEditor() {
+  const token = await loginAs("boss", "admin");
+  const create = () => call("/accounts", { method: "POST", token, body: { id: "writer", name: "編集者" } });
+  const { data } = await create();
+  assert.ok(data.password);
+  return { token, create, password: data.password };
+}
+
+test("ログイン：4回の失敗後に成功するとリセットし，5回目で直ちにロックする", async () => {
+  const { token, password } = await makeEditor();
+  for (let i = 0; i < 4; i++) assert.equal((await tryLogin()).status, 401);
+  assert.equal((await tryLogin("writer", password)).status, 200);
+  for (let i = 0; i < 4; i++) assert.equal((await tryLogin()).status, 401);
+  const fifth = await tryLogin(" WRITER ", "wrong", "192.0.2.2");
+  assert.equal(fifth.status, 429);
+  assert.equal(fifth.data.error, "locked");
+  assert.equal(fifth.retry, "900");
+  assert.match(fifth.data.message, /15分間ロックしました/);
+  const list = () => call("/accounts", { token });
+  assert.equal((await list()).data.items.find((u) => u.id === "writer").locked, true);
+  const retry = await tryLogin("writer", password);
+  assert.equal(retry.status, 429);
+  assert.match(retry.data.message, /ロック中/);
+  assert.equal((await call("/accounts/writer", { method: "PATCH", token, body: { unlock: true } })).status, 200);
+  assert.equal((await list()).data.items.find((u) => u.id === "writer").locked, false);
+  assert.equal((await tryLogin("writer", password)).status, 200);
+  assert.ok(!env.ACCOUNTS.puts.some((key) => /^(lock|ipfail):/.test(key)));
+});
+
+test("ログイン：同時の失敗を取りこぼさず，再起動後もロックを保持する", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { token, password } = await makeEditor();
+  const results = await Promise.all(Array.from({ length: 4 }, () => tryLogin()));
+  assert.deepEqual(results.map((r) => r.status), [401, 401, 401, 401]);
+  const ns = env.LOGIN_LIMITER;
+  ns.object = new LoginLimiter({ storage: ns.storage });
+  const pair = await Promise.all([tryLogin(), tryLogin()]);
+  assert.deepEqual(pair.map((r) => r.data.error), ["locked", "locked"]);
+  t.mock.timers.tick(899999);
+  assert.equal((await tryLogin("writer", password)).retry, "1");
+  t.mock.timers.tick(1);
+  assert.equal((await call("/accounts", { token })).data.items.some((u) => u.locked), false);
+  assert.equal((await tryLogin("writer", password)).status, 200);
+});
+
+test("ログイン：途中の失敗は最後の失敗から15分で消え，アクセスがなくてもアラームで片付ける", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 300000 });
+  env.ACCOUNTS = fakeKV();
+  for (let i = 0; i < 3; i++) await tryLogin();
+  t.mock.timers.tick(60000);
+  await tryLogin();
+  t.mock.timers.tick(900000);
+  assert.equal((await tryLogin()).status, 401);
+  const { object, storage } = env.LOGIN_LIMITER;
+  assert.ok(storage.alarmAt <= Date.now());
+  storage.alarmAt = null;
+  await object.alarm();
+  assert.equal(storage.alarmAt, 2400000); // 31分目の失効を次の5分境界で掃除する
+  t.mock.timers.tick(storage.alarmAt - Date.now());
+  storage.alarmAt = null;
+  await object.alarm();
+  assert.equal(storage.alarmAt, null);
+  for (const table of ["failures", "ip_failures", "attempts"]) {
+    assert.equal(storage.db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0);
+  }
+});
+
+test("ログイン：初期設定と IP の失敗を共有し，最古の失敗から15分で1件分だけ戻る", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  env.ACCOUNTS = fakeKV();
+  env.SETUP_CODE = "example-setup";
+  assert.equal((await trySetup()).status, 401);
+  t.mock.timers.tick(60000);
+  for (let i = 0; i < 18; i++) assert.equal((await tryLogin(`user-${i}`)).status, 401);
+  assert.equal((await trySetup()).status, 401);
+  assert.equal((await trySetup(env.SETUP_CODE)).status, 429);
+  const blocked = await tryLogin("other");
+  assert.equal(blocked.data.error, "too_many");
+  assert.equal(blocked.retry, "840");
+  assert.equal((await tryLogin("other", "wrong", "192.0.2.2")).status, 401);
+  t.mock.timers.tick(840000);
+  assert.equal((await tryLogin("other")).status, 401);
+  assert.equal((await trySetup()).retry, "60");
+  t.mock.timers.tick(60000);
+  assert.equal((await trySetup(env.SETUP_CODE)).status, 200);
+  assert.equal((await trySetup()).status, 409);
+});
+
+test("ログイン：入口の121件目は照合前に断り，IP やパスワードは制限の保存先・ログに残さない", async () => {
+  env.ACCOUNTS = fakeKV();
+  const ip = "192.0.2.1";
+  await tryLogin();
+  const keys = [...env.LOGIN_TRY.counts.keys()];
+  assert.match(keys[0], /^[0-9a-f]{64}$/);
+  env.LOGIN_TRY.counts.set(keys[0], 120);
+  env.LOGIN_LIMITER.broken = true;
+  const res = await tryLogin();
+  assert.equal(res.status, 429);
+  assert.equal(res.retry, "60");
+  assert.equal(res.data.error, "rate");
+  assert.equal(env.ACCOUNTS.puts.length, 1);
+  const { db } = env.LOGIN_LIMITER.storage;
+  const records = ["failures", "ip_failures", "attempts"].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
+  assert.ok(!JSON.stringify([records, logs]).includes(ip));
+  assert.ok(!JSON.stringify([records, logs]).includes("wrong-for-test"));
+  assert.deepEqual(logs.map((line) => JSON.parse(line).loginLimit), ["rate"]);
+});
+
+test("ログイン：入口・照合前・確定時の障害やメンテナンス中はセッションを作らない", async () => {
+  const { password } = await makeEditor();
+  const check = async () => {
+    const res = await tryLogin("writer", password);
+    assert.equal(res.status, 503);
+    assert.equal(res.data.token, undefined);
+    assert.ok(!env.ACCOUNTS.puts.some((key) => key.startsWith("sess:")));
+  };
+  const secret = env.LOGIN_IP_SECRET;
+  delete env.LOGIN_IP_SECRET;
+  await check();
+  env.LOGIN_IP_SECRET = secret;
+  env.LOGIN_TRY.broken = true;
+  await check();
+  env.LOGIN_TRY.broken = false;
+  env.LOGIN_LIMITER.broken = true;
+  await check();
+  env.LOGIN_LIMITER.broken = false;
+  const get = env.ACCOUNTS.get;
+  env.ACCOUNTS.get = async (key) => {
+    env.LOGIN_LIMITER.broken = true;
+    return get(key);
+  };
+  await check();
+  env.LOGIN_LIMITER.broken = false;
+  env.LOGIN_PAUSED = "1";
+  await check();
+  assert.equal((await trySetup()).status, 503);
+});
+
+for (const method of ["PATCH", "DELETE"]) {
+  test(`ログイン：${method} による解除・削除の前に始まった照合結果は新しい状態に反映しない`, async () => {
+    const { token, create } = await makeEditor();
+    const get = env.ACCOUNTS.get;
+    const started = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    env.ACCOUNTS.get = async (key) => {
+      const value = await get(key);
+      if (key === "user:writer") {
+        env.ACCOUNTS.get = get;
+        started.resolve();
+        await resume.promise;
+      }
+      return value;
+    };
+    const pending = tryLogin();
+    await started.promise;
+    const body = method === "PATCH" ? { unlock: true } : undefined;
+    assert.equal((await call("/accounts/writer", { token, method, body })).status, 200);
+    if (method === "DELETE") assert.equal((await create()).status, 200);
+    resume.resolve();
+    assert.equal((await pending).status, 503);
+    for (let i = 0; i < 4; i++) assert.equal((await tryLogin()).status, 401);
+  });
+}
+
+
+test("ログイン：成功しても IP の失敗は残り，同時要求で20回に達したら以降は拒否する", async () => {
+  const { password } = await makeEditor();
+  for (let i = 0; i < 19; i++) assert.equal((await tryLogin(`user-${i}`)).status, 401);
+  assert.equal((await tryLogin("writer", password)).status, 200);
+  const pair = await Promise.all([tryLogin("other-a"), tryLogin("other-b")]);
+  assert.deepEqual(pair.map((r) => r.status).sort(), [401, 429]);
+  assert.equal((await tryLogin("writer", password)).data.error, "too_many");
+  assert.equal(env.LOGIN_LIMITER.storage.db.prepare("SELECT count(*) AS n FROM ip_failures").get().n, 20);
+});
+
+test("ログイン確定後に同じIDを再登録しても旧アカウントを書き戻さず，旧セッションを受け付けない", async () => {
+  const { token, password, create } = await makeEditor();
+  const prior = await tryLogin("writer", password);
+  const priorKey = [...env.ACCOUNTS.store.keys()].find((k) => k.startsWith("sess:writer:"));
+  const priorSession = env.ACCOUNTS.store.get(priorKey);
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const put = env.ACCOUNTS.put.bind(env.ACCOUNTS);
+  env.ACCOUNTS.put = async (key, ...args) => {
+    if (key.startsWith("last-login:")) {
+      started.resolve();
+      await resume.promise;
+    }
+    return put(key, ...args);
+  };
+  const pending = tryLogin("writer", password);
+  await started.promise;
+  assert.equal((await call("/accounts/writer", { token, method: "DELETE" })).status, 200);
+  const replacement = await create();
+  resume.resolve();
+  const old = await pending;
+  assert.equal(old.status, 401);
+  assert.equal(old.data.token, undefined);
+  // 古いセッションが KV の一覧に反映されず，削除後にも残った場合．
+  env.ACCOUNTS.store.set(priorKey, priorSession);
+  assert.equal((await call("/auth/me", { token: prior.data.token })).status, 401);
+  assert.equal((await tryLogin("writer", password)).status, 401);
+  assert.equal((await tryLogin("writer", replacement.data.password)).status, 200);
+});
+
+test("ロック解除の障害時には再発行前のパスワードとセッションを保つ", async () => {
+  const { token, password } = await makeEditor();
+  const session = (await tryLogin("writer", password)).data.token;
+  env.LOGIN_LIMITER.broken = true;
+  const res = await call("/accounts/writer", { token, method: "PATCH", body: { unlock: true, resetPassword: true } });
+  assert.equal(res.status, 503);
+  assert.equal((await call("/auth/me", { token: session })).status, 200);
+  env.LOGIN_LIMITER.broken = false;
+  assert.equal((await tryLogin("writer", password)).status, 200);
 });

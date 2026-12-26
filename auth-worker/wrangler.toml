@@ -25,6 +25,16 @@ name = "CONTACT_SEND"
 namespace_id = "1002"
 simple = { limit = 1, period = 60 }
 
+# パスワードログインの集中を拠点ごとに抑える．失敗の集計は全拠点で共有する
+[[ratelimits]]
+name = "LOGIN_TRY"
+namespace_id = "1003"
+simple = { limit = 120, period = 60 }
+
+[[durable_objects.bindings]]
+name = "LOGIN_LIMITER"
+class_name = "LoginLimiter"
+
 [[durable_objects.bindings]]
 name = "CONTACT_QUOTA"
 class_name = "ContactQuota"
@@ -32,4 +42,8 @@ class_name = "ContactQuota"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ContactQuota"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["LoginLimiter"]
 
