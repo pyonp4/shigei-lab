@@ -34,7 +34,8 @@
 //   MESSAGES        … お問い合わせを入れておく KV
 //
 //   /contact        … サイトのお問い合わせフォームから送られた内容を受け取り，MESSAGES に入れる
-//   /messages       … お問い合わせの一覧・中身・既読・削除（管理者と「お問い合わせ担当」の人だけ．ID とパスワードでログインした人に限る）
+//   /messages       … お問い合わせの一覧・中身・既読・対応状況・削除（管理者と「お問い合わせ担当」の人だけ）
+//   /notifications  … 通知先の一覧・追加・削除（担当者の割り当てと同じく管理者だけ）
 //
 // お問い合わせは自動では消さない．編集画面で「削除」したときだけ消える
 //
@@ -51,18 +52,22 @@
 //   CONTACT_DAILY_LIMIT … （なくてもよい）1日に受け付ける件数．入れないときは 100．日付は UTC（日本時間の9時に切り替わる）
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/login") return login(url, env);
     if (url.pathname === "/callback") return callback(request, url, env);
     if (url.pathname === "/stats") return stats(request, url, env);
-    if (url.pathname === "/contact") return contact(request, env);
+    if (url.pathname === "/contact") return contact(request, env, ctx);
+    if (url.pathname === "/notifications") return notifications(request, env);
     if (url.pathname === "/messages" || url.pathname.startsWith("/messages/")) return messages(request, url, env);
     if (url.pathname.startsWith("/auth/")) return auth(request, url, env);
     if (url.pathname === "/accounts" || url.pathname.startsWith("/accounts/")) return accounts(request, url, env);
     if (url.pathname === "/log") return auditLog(request, url, env);
     if (url.pathname.startsWith("/gh/")) return githubProxy(request, url, env);
     return new Response("shigei-lab login helper", { headers: { "content-type": "text/plain; charset=utf-8" } });
+  },
+  async scheduled(event, env) {
+    await inboxStore(env, "schedule");
   },
 };
 
@@ -423,11 +428,11 @@ const summary = (m) => ({ at: m.at, name: m.name.slice(0, 40), subject: m.subjec
 const keyTime = (key) => 9999999999999 - Number(String(key).slice(4, 17));
 
 // サイトのフォームから受け取る．結果は理由ごとに Workers Logs に1行残す（下の contactLog）
-async function contact(request, env) {
+async function contact(request, env, ctx) {
   const note = {};
   let res;
   try {
-    res = await receiveContact(request, env, note);
+    res = await receiveContact(request, env, note, ctx);
   } catch {
     note.result = "error";
     res = contactUnavailable(request, env);
@@ -458,7 +463,7 @@ async function contactLog(res, note) {
   console.log(JSON.stringify(line));
 }
 
-async function receiveContact(request, env, note) {
+async function receiveContact(request, env, note, ctx) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (request.method !== "POST") return json(request, env, { error: "method" }, 405);
   if (!corsHeaders(request, env)["access-control-allow-origin"]) return json(request, env, { error: "origin", message: "このページからは送れません" }, 403);
@@ -528,7 +533,10 @@ async function receiveContact(request, env, note) {
   const record = { ...m, at: new Date(now).toISOString(), lang: body.lang === "en" ? "en" : "ja", page, read: false };
   try {
     const key = messageKey(now);
-    await env.MESSAGES.put(key, JSON.stringify(record), { metadata: summary(record) });
+    await inboxStore(env, "receive", { id: key, record });
+    const sending = inboxStore(env, "new", { id: key }).catch(() => notificationFailure("new"));
+    if (ctx) ctx.waitUntil(sending);
+    else await sending;
   } catch {
     // KV の無料枠（書き込み1日1000回）を使い切ったときなど．サイトにはメールでの問い合わせを案内する
     return (note.result = "save_failed"), contactUnavailable(request, env);
@@ -677,6 +685,7 @@ async function messages(request, url, env) {
   if (!env.MESSAGES) return json(request, env, { error: "not_configured", message: "お問い合わせの保管庫（MESSAGES）がまだつながっていません" }, 501);
 
   const id = decodeURIComponent(url.pathname.slice("/messages/".length));
+  const admin = who.user.role === "admin";
   if (url.pathname === "/messages") {
     if (request.method !== "GET") return json(request, env, { error: "method" }, 405);
     const items = [];
@@ -690,28 +699,246 @@ async function messages(request, url, env) {
       }
       cursor = page.list_complete ? null : page.cursor;
     } while (cursor && items.length < 2000);
-    return json(request, env, { items, unread: items.filter((i) => !i.read).length });
+    const states = await inboxStore(env, "states", { ids: items.map((m) => m.id) });
+    const users = (await listUsers(env)).filter(canReadInbox);
+    for (const m of items) Object.assign(m, workflow(states[m.id], users));
+    return json(request, env, { items, unread: items.filter((i) => !i.read).length, ...assigneeOptions(admin, users) });
   }
   if (!isMessageKey(id)) return notFound(request, env);
   if (request.method === "DELETE") {
-    await env.MESSAGES.delete(id);
+    await inboxStore(env, "delete", { id });
     return json(request, env, { ok: true });
   }
   if (request.method !== "GET" && request.method !== "PATCH") return json(request, env, { error: "method" }, 405);
+  if (request.method === "PATCH") {
+    const body = await readBody(request);
+    const invalid = () => json(request, env, { error: "invalid", message: "変更内容を確かめてください" }, 400);
+    if (!body || !Object.keys(body).length || Object.keys(body).some((key) => !["read", "status", "assignee"].includes(key))) return invalid();
+    if ("read" in body && typeof body.read !== "boolean") return invalid();
+    if ("status" in body && !["open", "working", "done"].includes(body.status)) return invalid();
+    if ("assignee" in body) {
+      if (!admin) return json(request, env, { error: "forbidden", message: "担当者を変更できるのは管理者だけです" }, 403);
+      if (body.assignee !== null) {
+        const user = typeof body.assignee === "string" && await getUser(env, body.assignee);
+        if (!canReadInbox(user)) return invalid();
+        body.generation = user.generation || user.created;
+      }
+    }
+    const result = await inboxStore(env, "change", { id, body });
+    if (!result) return notFound(request, env);
+    return json(request, env, { id, ...result });
+  }
   const raw = await env.MESSAGES.get(id);
   if (!raw) return notFound(request, env);
-  const record = JSON.parse(raw);
-  if (request.method === "PATCH") {
-    const body = await request.json().catch(() => ({}));
-    const read = !!body?.read;
-    // 変わらないときは書き込まない（KV の無料枠を使わない）
-    if (read !== !!record.read) {
-      record.read = read;
-      await env.MESSAGES.put(id, JSON.stringify(record), { metadata: summary(record) });
-    }
-    return json(request, env, { id, read });
+  const states = await inboxStore(env, "states", { ids: [id] });
+  const users = (await listUsers(env)).filter(canReadInbox);
+  return json(request, env, { ...messageDetail(id, JSON.parse(raw)), ...workflow(states[id], users), ...assigneeOptions(admin, users) });
+}
+
+function assigneeOptions(admin, users) {
+  return admin ? { assignees: users.map(({ id, name }) => ({ id, name })) } : {};
+}
+
+function workflow(state, users) {
+  const user = users.find((u) => u.id === state?.assignee && (u.generation || u.created) === state.generation);
+  return { status: state?.status || "open", assignee: user?.id || null, assigneeName: user?.name || null };
+}
+
+async function inboxStore(env, action, data = {}) {
+  const stub = env.INBOX.get(env.INBOX.idFromName("site"));
+  const res = await stub.fetch("https://inbox/" + action, { method: "POST", body: JSON.stringify(data) });
+  if (!res.ok) throw new Error("inbox unavailable");
+  return res.json();
+}
+
+async function notifications(request, env) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+  const who = await authorize(request, env, { admin: true });
+  if (who instanceof Response) return who;
+  const method = request.method;
+  if (!["GET", "POST", "DELETE"].includes(method)) return json(request, env, { error: "method" }, 405);
+  const email = method === "GET" ? "" : (await readBody(request))?.email;
+  if (method !== "GET" && (typeof email !== "string" || email.length > LIMITS.email || !EMAIL.test(email) || CONTROL_LINE.test(email))) {
+    return json(request, env, { error: "invalid", message: "メールアドレスを確かめてください" }, 400);
   }
-  return json(request, env, messageDetail(id, record));
+  try {
+    const items = await inboxStore(env, "recipients", { method, email });
+    return json(request, env, { items });
+  } catch {
+    return json(request, env, { error: "unavailable", message: "通知先を確認できませんでした．Cloudflare の設定を確かめてください" }, 503);
+  }
+}
+
+// Cloudflare の確認済み宛先を毎回照合する．確認メールは Cloudflare が送る
+async function destinations(env, email) {
+  if (!env.CF_ACCOUNT_ID || !env.CF_EMAIL_TOKEN) throw new Error("email not configured");
+  const url = new URL("https://api.cloudflare.com/client/v4/accounts/" + env.CF_ACCOUNT_ID + "/email/routing/addresses");
+  const headers = { authorization: "Bearer " + env.CF_EMAIL_TOKEN, "content-type": "application/json" };
+  const addresses = new Map();
+  for (let page = 1; ; page++) {
+    url.searchParams.set("page", page);
+    const res = await fetch(url, { headers });
+    const data = await res.json();
+    if (!res.ok || !data.success || !Array.isArray(data.result)) throw new Error("addresses unavailable");
+    for (const item of data.result) addresses.set(item.email, typeof item.verified === "string" && !!item.verified);
+    if (page >= (data.result_info?.total_pages || 1)) break;
+  }
+  if (email && !addresses.has(email)) {
+    const res = await fetch(url.origin + url.pathname, { method: "POST", headers, body: JSON.stringify({ email }) });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error("address unavailable");
+    addresses.set(email, false);
+  }
+  return addresses;
+}
+
+const notificationFailure = (stage) => console.log(JSON.stringify({ event: "inbox_notification", result: "failed", stage }));
+
+// 1つの Durable Object で担当・通知先・送信待ちを管理する．メールの送信と設定変更を順番に処理する
+export class Inbox {
+  constructor(ctx, env) {
+    this.env = env;
+    this.sql = ctx.storage.sql;
+    this.storage = ctx.storage;
+    this.queue = Promise.resolve();
+    this.sql.exec("CREATE TABLE IF NOT EXISTS workflow (id TEXT PRIMARY KEY, status TEXT DEFAULT 'open', assignee TEXT, generation TEXT, stage INTEGER DEFAULT 0)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS recipients (email TEXT PRIMARY KEY)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS pending (id TEXT, email TEXT, stage INTEGER, PRIMARY KEY (id, email, stage))");
+  }
+
+  async fetch(request) {
+    const action = new URL(request.url).pathname.slice(1);
+    const data = await request.json();
+    const task = this.queue.then(() => this.process(action, data));
+    this.queue = task.catch(() => {});
+    return Response.json(await task);
+  }
+
+  async process(action, { id, ids, record, body, email, method }) {
+    if (action === "states") {
+      const states = {};
+      const rows = this.sql.exec(
+        "SELECT id, status, assignee, generation FROM workflow WHERE id IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids)
+      );
+      for (const row of rows.toArray()) states[row.id] = row;
+      return states;
+    }
+    if (action === "receive") {
+      await this.env.MESSAGES.put(id, JSON.stringify(record), { metadata: summary(record) });
+      this.storage.transactionSync(() => {
+        this.sql.exec("INSERT INTO workflow (id) VALUES (?)", id);
+        this.enqueue(id, 0);
+      });
+    }
+    if (action === "delete") {
+      await this.env.MESSAGES.delete(id);
+      this.sql.exec("DELETE FROM pending WHERE id = ?", id);
+      this.sql.exec("DELETE FROM workflow WHERE id = ?", id);
+    }
+    if (action === "change") return this.change(id, body);
+    if (action === "recipients") return this.recipients(method, email);
+    if (action === "schedule") await this.schedule();
+    if (action === "new" || action === "schedule") await this.deliver(id);
+    return { ok: true };
+  }
+
+  async change(id, body) {
+    const raw = await this.env.MESSAGES.get(id);
+    if (!raw) return null;
+    const record = JSON.parse(raw);
+    if ("read" in body && body.read !== !!record.read) {
+      record.read = body.read;
+      await this.env.MESSAGES.put(id, JSON.stringify(record), { metadata: summary(record) });
+    }
+    if ("status" in body || "assignee" in body) {
+      this.storage.transactionSync(() => {
+        const stage = Date.now() - keyTime(id) > 7 * DAY ? 7 : 0;
+        this.sql.exec("INSERT OR IGNORE INTO workflow (id, stage) VALUES (?, ?)", id, stage);
+        if ("status" in body) this.sql.exec("UPDATE workflow SET status = ? WHERE id = ?", body.status, id);
+        if ("assignee" in body) this.sql.exec("UPDATE workflow SET assignee = ?, generation = ? WHERE id = ?", body.assignee, body.generation || null, id);
+        if (body.assignee || (body.status && body.status !== "open")) this.sql.exec("DELETE FROM pending WHERE id = ? AND stage > 0", id);
+      });
+    }
+    const { generation, ...result } = body;
+    return result;
+  }
+
+  async recipients(method, email) {
+    if (method === "DELETE") {
+      this.sql.exec("DELETE FROM recipients WHERE email = ?", email);
+      this.sql.exec("DELETE FROM pending WHERE email = ?", email);
+    }
+    const recipients = this.sql.exec("SELECT email FROM recipients ORDER BY email").toArray();
+    if (!recipients.length && method !== "POST") return [];
+    const addresses = await destinations(this.env, method === "POST" ? email : null);
+    if (method === "POST" && !recipients.some((r) => r.email === email)) {
+      this.sql.exec("INSERT INTO recipients VALUES (?)", email);
+      recipients.push({ email });
+    }
+    return recipients.map(({ email }) => ({ email, verified: addresses.get(email) === true }));
+  }
+
+  enqueue(id, stage) {
+    this.sql.exec("INSERT INTO pending SELECT ?, email, ? FROM recipients", id, stage);
+  }
+
+  async schedule() {
+    const now = Date.now();
+    // 導入前に届いたものも，まだ通知時期を迎えていない分は対象にする
+    const recent = await this.env.MESSAGES.list({ prefix: "msg:" });
+    const ids = recent.keys.map((k) => k.name).filter((id) => isMessageKey(id) && now - keyTime(id) < 7 * DAY);
+    this.sql.exec("INSERT OR IGNORE INTO workflow (id) SELECT value FROM json_each(?)", JSON.stringify(ids));
+    const rows = this.sql.exec("SELECT * FROM workflow WHERE status = 'open' AND stage < 7").toArray();
+    const users = rows.some((row) => row.assignee) ? (await listUsers(this.env)).filter(canReadInbox) : [];
+    this.storage.transactionSync(() => {
+      for (const row of rows) {
+        const age = now - keyTime(row.id);
+        const stage = age >= 7 * DAY ? 7 : age >= 3 * DAY ? 3 : 0;
+        if (stage <= row.stage) continue;
+        if (!workflow(row, users).assignee) this.enqueue(row.id, stage);
+        this.sql.exec("UPDATE workflow SET stage = ? WHERE id = ?", stage, row.id);
+      }
+    });
+  }
+
+  async deliver(id) {
+    const pending = id
+      ? this.sql.exec("SELECT * FROM pending WHERE id = ? AND stage = 0", id).toArray()
+      : this.sql.exec("SELECT * FROM pending").toArray();
+    if (!pending.length) return;
+    let addresses;
+    try {
+      addresses = await destinations(this.env);
+    } catch {
+      notificationFailure("verification");
+      return;
+    }
+    for (const email of new Set(pending.map((p) => p.email))) {
+      const items = pending.filter((p) => p.email === email);
+      if (!addresses.get(email)) {
+        this.sql.exec("DELETE FROM pending WHERE email = ?", email);
+        continue;
+      }
+      for (const stage of [0, 3, 7]) {
+        const batch = items.filter((p) => p.stage === stage);
+        if (!batch.length) continue;
+        const subject = stage ? "未対応のお問い合わせ（受付から" + stage + "日）" : "新着のお問い合わせ";
+        const link = allowedReturns(this.env)[0];
+        const text = subject + "が" + batch.length + "件あります．\n" + link + "#/inbox";
+        try {
+          if (!this.env.EMAIL_FROM || !link) throw new Error("email not configured");
+          await this.env.EMAIL.send({ from: this.env.EMAIL_FROM, to: email, subject, text });
+        } catch {
+          notificationFailure(stage);
+          continue;
+        }
+        this.storage.transactionSync(() => {
+          for (const p of batch) this.sql.exec("DELETE FROM pending WHERE id = ? AND email = ? AND stage = ?", p.id, email, stage);
+        });
+      }
+    }
+  }
 }
 
 // ===== ID とパスワードのログイン =====

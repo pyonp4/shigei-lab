@@ -5,7 +5,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { generateKeyPairSync, verify as cryptoVerify, createHash } from "node:crypto";
-import worker, { ContactQuota, LoginLimiter } from "./worker.js";
+import worker, { ContactQuota, LoginLimiter, Inbox } from "./worker.js";
 
 const ORIGIN = "https://pyonp4.github.io";
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -95,7 +95,7 @@ function fakeNamespace(ObjectClass, storage = fakeStorage()) {
   const ns = {
     storage,
     broken: false,
-    object: new ObjectClass({ storage }),
+    object: new ObjectClass({ storage }, env),
     idFromName: (name) => name,
     get: (id) => ({
       fetch: async (url, init) => {
@@ -128,6 +128,7 @@ beforeEach(() => {
     LOGIN_IP_SECRET: "test-only-key",
     PBKDF2_ITER: "10000",
   };
+  env.INBOX = fakeNamespace(Inbox);
   siteverify = { success: true, hostname: "pyonp4.github.io", action: "contact", "error-codes": [] };
   siteverifyCalls = [];
   logs = [];
@@ -529,8 +530,11 @@ test("保管：受け付けたものに期限を付けない（自動では消�
   assert.equal(options.expirationTtl, undefined);
 });
 
-test("保管：自動で消す仕組み（scheduled）を持たない", () => {
-  assert.equal(worker.scheduled, undefined);
+test("保管：通知の定期処理でも自動で消さない", async () => {
+  const key = oldMessage(env.MESSAGES, Date.now() - 800 * DAY_MS, 1);
+  await worker.scheduled({}, env);
+  assert.ok(await env.MESSAGES.get(key));
+  assert.deepEqual(env.MESSAGES.deletes, []);
 });
 
 // ===== ログインした人を作る（KV に直に入れる） =====
@@ -542,7 +546,7 @@ async function loginAs(id, role, { inbox, mustChange = false } = {}) {
   env.ACCOUNTS ||= fakeKV();
   const user = { id, name: `${id} さん`, role, created: "2026-01-01T00:00:00Z", mustChange, salt: "s", iter: 10000, hash: "h" };
   if (inbox !== undefined) user.inbox = inbox;
-  env.ACCOUNTS.store.set(`user:${id}`, { value: JSON.stringify(user), metadata: { name: user.name, role, inbox: !!inbox } });
+  env.ACCOUNTS.store.set(`user:${id}`, { value: JSON.stringify(user), metadata: { name: user.name, created: user.created, role, inbox: !!inbox } });
   const token = `sl_${id}.${"A".repeat(43)}`;
   const now = Date.now();
   env.ACCOUNTS.store.set(`sess:${id}:${await sha256hex(token)}`, { value: JSON.stringify({ created: now, seen: now }) });
@@ -612,10 +616,10 @@ test("一覧と中身：画面に要らないもの（受け付けたページ�
   await send(goodBody());
   const key = messagePuts()[0];
   const list = await call("/messages", { token });
-  assert.deepEqual(Object.keys(list.data.items[0]).sort(), ["at", "id", "name", "read", "subject"]);
+  assert.deepEqual(Object.keys(list.data.items[0]).sort(), ["assignee", "assigneeName", "at", "id", "name", "read", "status", "subject"]);
   assert.ok(!JSON.stringify(list.data).includes("taro@example.com"), "一覧にメールアドレスは入れない");
   const one = await call(`/messages/${encodeURIComponent(key)}`, { token });
-  assert.deepEqual(Object.keys(one.data).sort(), ["at", "email", "id", "lang", "message", "name", "read", "subject"]);
+  assert.deepEqual(Object.keys(one.data).sort(), ["assignee", "assigneeName", "assignees", "at", "email", "id", "lang", "message", "name", "read", "status", "subject"]);
   const patched = await call(`/messages/${encodeURIComponent(key)}`, { token, method: "PATCH", body: { read: true } });
   assert.deepEqual(patched.data, { id: key, read: true }, "既読にしたときは中身を返さない");
 });
@@ -1443,4 +1447,125 @@ test("ロック解除の障害時には再発行前のパスワードとセッ�
   assert.equal((await call("/auth/me", { token: session })).status, 200);
   env.LOGIN_LIMITER.broken = false;
   assert.equal((await tryLogin("writer", password)).status, 200);
+});
+
+// ===== お問い合わせの対応状況・通知 =====
+test("既存の問い合わせは未対応・担当者なしで，既読・担当者・対応状況は別々に変更できる", async () => {
+  const admin = await loginAs("boss", "admin");
+  const helper = await loginAs("helper", "editor", { inbox: true });
+  await loginAs("writer", "editor");
+  const key = oldMessage(env.MESSAGES, Date.now(), 1);
+  const path = "/messages/" + encodeURIComponent(key);
+  const change = (token, body) => call(path, { method: "PATCH", token, body });
+  const list = (await call("/messages", { token: admin })).data;
+  assert.deepEqual(list.assignees.map((u) => u.id), ["boss", "helper"]);
+  assert.equal(list.items[0].status, "open");
+  assert.equal(list.items[0].assignee, null);
+  assert.equal((await change(admin, { assignee: "writer" })).status, 400);
+  assert.equal((await change(helper, { assignee: "helper" })).status, 403);
+  assert.equal((await change(helper, { status: "invalid" })).status, 400);
+  assert.equal((await change(admin, { assignee: "helper" })).status, 200);
+  assert.equal((await change(helper, { status: "working" })).status, 200);
+  await change(helper, { read: true });
+  await change(helper, { read: false });
+  const { data } = await call(path, { token: helper });
+  assert.equal(data.read, false);
+  assert.equal(data.status, "working");
+  assert.equal(data.assignee, "helper");
+  assert.equal((await change(admin, { status: "done", assignee: null })).status, 200);
+  assert.equal((await call(path, { token: admin })).data.assignee, null);
+  assert.equal((await call("/notifications", { token: helper })).status, 403);
+});
+
+function fakeEmail() {
+  const addresses = new Map();
+  const sent = [];
+  const failed = new Set();
+  env.CF_ACCOUNT_ID = "account";
+  env.CF_EMAIL_TOKEN = "test-only";
+  env.EMAIL_FROM = "lab@example.com";
+  env.EMAIL = { async send(mail) {
+    if (failed.has(mail.to)) throw new Error("send failed");
+    sent.push(mail);
+  } };
+  const turnstile = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === SITEVERIFY) return turnstile(url, init);
+    assert.equal(new URL(url).pathname, "/client/v4/accounts/account/email/routing/addresses");
+    if (init.method === "POST") {
+      const { email } = JSON.parse(init.body);
+      addresses.set(email, null);
+      return Response.json({ success: true, result: { email, verified: null } });
+    }
+    return Response.json({ success: true, result: [...addresses].map(([email, verified]) => ({ email, verified })) });
+  };
+  return { addresses, sent, failed };
+}
+
+test("通知先を確認して新着を送り，失敗した宛先だけ再送する．削除した宛先には送らない", async () => {
+  const { addresses, sent, failed } = fakeEmail();
+  const token = await loginAs("boss", "admin");
+  const first = "first@example.com";
+  const second = "second@example.com";
+  const add = (email) => call("/notifications", { token, method: "POST", body: { email } });
+  assert.deepEqual((await add(first)).data.items, [{ email: first, verified: false }]);
+  addresses.set(second, new Date().toISOString());
+  await add(second);
+  failed.add(second);
+  assert.equal((await send(goodBody())).status, 200);
+  assert.equal(sent.length, 0);
+  assert.ok(logs.some((line) => line.includes("inbox_notification") && !line.includes(second)));
+  addresses.set(first, new Date().toISOString());
+  failed.clear();
+  await worker.scheduled({}, env);
+  await worker.scheduled({}, env);
+  assert.deepEqual(sent.map((m) => m.to), [second]);
+  assert.ok(sent[0].text.includes(env.ALLOWED_RETURN + "#/inbox"));
+  for (const value of [goodBody().message, goodBody().email, goodBody().name, goodBody().subject]) {
+    assert.ok(!JSON.stringify(sent).includes(value));
+  }
+  await call("/notifications", { token, method: "DELETE", body: { email: second } });
+  await send(goodBody({ token: "another" }), { ip: "203.0.113.2" });
+  assert.deepEqual(sent.map((m) => m.to), [second, first]);
+});
+
+test("3日後・7日後は担当者なしの未対応だけをまとめ，失敗後に担当が決まったものは再送しない", async (t) => {
+  const { addresses, sent, failed } = fakeEmail();
+  const token = await loginAs("boss", "admin");
+  const email = "team@example.com";
+  addresses.set(email, new Date().toISOString());
+  await call("/notifications", { token, method: "POST", body: { email } });
+  const now = Date.now();
+  let time = now;
+  t.mock.method(Date, "now", () => time);
+  for (let i = 0; i < 4; i++) await send(goodBody({ token: "token-" + i }), { ip: "203.0.113." + (i + 1) });
+  const keys = messagePuts();
+  const change = async (i, body) => {
+    const token = await loginAs("boss", "admin");
+    assert.equal((await call("/messages/" + encodeURIComponent(keys[i]), { token, method: "PATCH", body })).status, 200);
+  };
+  await change(0, { assignee: "boss" });
+  await change(1, { status: "working" });
+  assert.equal(sent.length, 4);
+  sent.length = 0;
+  time = now + 3 * DAY_MS - 1;
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 0);
+  time = now + 3 * DAY_MS;
+  failed.add(email);
+  await worker.scheduled({}, env);
+  failed.clear();
+  await worker.scheduled({}, env);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /3日.*2件/);
+  time = now + 7 * DAY_MS;
+  failed.add(email);
+  await worker.scheduled({}, env);
+  failed.clear();
+  await change(2, { assignee: "boss" });
+  await worker.scheduled({}, env);
+  await worker.scheduled({}, env);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /7日.*1件/);
 });

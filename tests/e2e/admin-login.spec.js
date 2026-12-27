@@ -240,3 +240,31 @@ for (const [status, error, message] of [
     expect(calls.filter((c) => c.path === "/auth/login")).toHaveLength(1);
   });
 }
+
+test("お問い合わせ担当の編集者は対応状況だけを変更できる", async ({ page }) => {
+  const user = { id: "e2e-editor", name: "テスト 編集者", role: "editor", inbox: true };
+  const message = {
+    id: "example", name: "テスト 送信者", email: "sender@example.com", subject: "見学の相談",
+    message: "見学を希望します．", at: new Date().toISOString(), read: true,
+    status: "open", assignee: "boss", assigneeName: "テスト 管理者",
+  };
+  const calls = await mockWorker(page, {
+    "GET /auth/me": me(user, { via: "password" }),
+    "GET /messages": { body: { items: [message], unread: 0 } },
+    "GET /messages/example": { body: message },
+    "PATCH /messages/example": { body: { id: message.id, status: "done" } },
+  });
+  await page.addInitScript((token) => sessionStorage.setItem("shigeiLabAdminToken", token), PASSWORD_SESSION);
+  await page.goto("admin/#/inbox");
+  const link = page.getByRole("link", { name: new RegExp(message.subject) });
+  await expect(link).toBeVisible();
+  await expect(page.getByRole("link", { name: "通知設定" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: /担当者/ })).toHaveCount(0);
+  await link.click();
+  await expect(page.getByText(message.assigneeName)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /担当者/ })).toHaveCount(0);
+  await page.getByLabel("対応状況").selectOption({ label: "対応完了" });
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.getByRole("status")).toHaveText("保存しました．");
+  expect(calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(c.body))).toEqual([{ status: "done" }]);
+});
