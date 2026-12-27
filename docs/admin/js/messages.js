@@ -88,7 +88,7 @@ const demo = new Map([
 ]);
 async function demoAssignees() {
   const { items } = await listAccounts();
-  return items.filter((u) => u.role === "admin" || u.inbox);
+  return items.filter((u) => !u.mustChange && (u.role === "admin" || u.inbox));
 }
 
 function demoWorkflow(m, users) {

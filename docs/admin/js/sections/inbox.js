@@ -110,7 +110,8 @@ function workflowForm(m, users, ctx) {
     const changes = {};
     if (status.value !== (m.status || "open")) changes.status = status.value;
     if (person && person.value !== (m.assignee || "")) changes.assignee = person.value || null;
-    save.disabled = true;
+    status.disabled = save.disabled = true;
+    if (person) person.disabled = true;
     try {
       if (Object.keys(changes).length) await updateMessage(m.id, changes);
       Object.assign(m, changes);
@@ -118,7 +119,8 @@ function workflowForm(m, users, ctx) {
     } catch (e) {
       ctx.toast(e.message, { error: true });
     } finally {
-      save.disabled = false;
+      status.disabled = save.disabled = false;
+      if (person) person.disabled = false;
     }
   };
   return h("form", { class: "panel inbox__form", onsubmit: submit }, [
@@ -175,7 +177,7 @@ async function renderNotifications(main, ctx) {
     h("section", { class: "panel" }, [
       h("h2", {}, "通知のタイミング"),
       h("p", {}, [h("strong", {}, "新着"), "　お問い合わせを受け付けた直後に通知します．"]),
-      h("p", {}, [h("strong", {}, "受付から3日後・7日後"), "　担当者がいない未対応のお問い合わせをまとめて通知します．"]),
+      h("p", {}, [h("strong", {}, "受付後の最初の朝9時から3日後・7日後"), "　担当者がいない未対応のお問い合わせをまとめて通知します．"]),
     ])
   );
   await change("GET");

@@ -268,3 +268,35 @@ test("お問い合わせ担当の編集者は対応状況だけを変更でき�
   await expect(page.getByRole("status")).toHaveText("保存しました．");
   expect(calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(c.body))).toEqual([{ status: "done" }]);
 });
+
+test("お問い合わせの保存中は対応状況と担当者を選び直せず，失敗したら再入力できる", async ({ page }) => {
+  const user = { id: "boss", name: "テスト 管理者", role: "admin" };
+  const message = {
+    id: "example", name: "テスト 送信者", email: "sender@example.com", subject: "見学の相談",
+    message: "見学を希望します．", at: new Date().toISOString(), read: true,
+    status: "open", assignee: null, assignees: [user],
+  };
+  const { promise, resolve } = Promise.withResolvers();
+  await mockWorker(page, {
+    "GET /auth/me": me(user, { via: "password" }),
+    "GET /messages": { body: { items: [message], unread: 0 } },
+    "GET /messages/example": { body: message },
+    "PATCH /messages/example": () => promise,
+  });
+  await page.addInitScript((token) => sessionStorage.setItem("shigeiLabAdminToken", token), "sl_boss." + "A".repeat(43));
+  await page.goto("admin/#/inbox/example");
+  const status = page.getByLabel("対応状況");
+  const person = page.getByLabel("担当者", { exact: true });
+  const save = page.getByRole("button", { name: "保存する" });
+  await status.selectOption({ label: "対応中" });
+  await person.selectOption({ label: user.name });
+  await save.click();
+  await expect(status).toBeDisabled();
+  await expect(person).toBeDisabled();
+  await expect(save).toBeDisabled();
+  resolve({ status: 503, body: { message: "保存できませんでした．" } });
+  await expect(page.getByRole("status")).toHaveText("保存できませんでした．");
+  await expect(status).toBeEnabled();
+  await expect(person).toBeEnabled();
+  await expect(save).toBeEnabled();
+});

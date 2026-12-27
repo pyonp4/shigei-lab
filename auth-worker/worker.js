@@ -427,6 +427,9 @@ const summary = (m) => ({ at: m.at, name: m.name.slice(0, 40), subject: m.subjec
 // キーの数字から受け付けた時刻を戻す（at がない古いものに使う）
 const keyTime = (key) => 9999999999999 - Number(String(key).slice(4, 17));
 
+// 受付後に初めて迎える日本時間の朝9時（UTC 0時）を0日目とする
+const reminderDays = (id, now) => Math.floor(now / DAY) - Math.floor(keyTime(id) / DAY) - 1;
+
 // サイトのフォームから受け取る．結果は理由ごとに Workers Logs に1行残す（下の contactLog）
 async function contact(request, env, ctx) {
   const note = {};
@@ -853,7 +856,7 @@ export class Inbox {
     }
     if ("status" in body || "assignee" in body) {
       this.storage.transactionSync(() => {
-        const stage = Date.now() - keyTime(id) > 7 * DAY ? 7 : 0;
+        const stage = reminderDays(id, Date.now()) > 7 ? 7 : 0;
         this.sql.exec("INSERT OR IGNORE INTO workflow (id, stage) VALUES (?, ?)", id, stage);
         if ("status" in body) this.sql.exec("UPDATE workflow SET status = ? WHERE id = ?", body.status, id);
         if ("assignee" in body) this.sql.exec("UPDATE workflow SET assignee = ?, generation = ? WHERE id = ?", body.assignee, body.generation || null, id);
@@ -887,14 +890,14 @@ export class Inbox {
     const now = Date.now();
     // 導入前に届いたものも，まだ通知時期を迎えていない分は対象にする
     const recent = await this.env.MESSAGES.list({ prefix: "msg:" });
-    const ids = recent.keys.map((k) => k.name).filter((id) => isMessageKey(id) && now - keyTime(id) < 7 * DAY);
+    const ids = recent.keys.map((k) => k.name).filter((id) => isMessageKey(id) && reminderDays(id, now) <= 7);
     this.sql.exec("INSERT OR IGNORE INTO workflow (id) SELECT value FROM json_each(?)", JSON.stringify(ids));
     const rows = this.sql.exec("SELECT * FROM workflow WHERE status = 'open' AND stage < 7").toArray();
     const users = rows.some((row) => row.assignee) ? (await listUsers(this.env)).filter(canReadInbox) : [];
     this.storage.transactionSync(() => {
       for (const row of rows) {
-        const age = now - keyTime(row.id);
-        const stage = age >= 7 * DAY ? 7 : age >= 3 * DAY ? 3 : 0;
+        const days = reminderDays(row.id, now);
+        const stage = days >= 7 ? 7 : days >= 3 ? 3 : 0;
         if (stage <= row.stage) continue;
         if (!workflow(row, users).assignee) this.enqueue(row.id, stage);
         this.sql.exec("UPDATE workflow SET stage = ? WHERE id = ?", stage, row.id);
@@ -972,7 +975,7 @@ const IP_LIMIT = 20; // 同じところ（IP）からは15分に20回まで
 const ID_RULE = /^[a-z0-9_-]{3,32}$/;
 const ROLES = { admin: "管理者", editor: "編集者" };
 // お問い合わせを読めるのは，管理者と「お問い合わせ担当」（inbox）を付けた人だけ
-const canReadInbox = (u) => !!u && (u.role === "admin" || u.inbox === true);
+const canReadInbox = (u) => !!u && !u.mustChange && (u.role === "admin" || u.inbox === true);
 const COMMON_PASSWORDS = new Set([
   "password", "password1", "password12", "password123", "password1234", "passw0rd", "123456789012", "1234567890ab",
   "qwertyuiop", "qwertyuiop12", "qwerty123456", "iloveyou1234", "abcdefghijkl", "abc123456789", "aaaaaaaaaaaa",

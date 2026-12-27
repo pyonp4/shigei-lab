@@ -546,7 +546,7 @@ async function loginAs(id, role, { inbox, mustChange = false } = {}) {
   env.ACCOUNTS ||= fakeKV();
   const user = { id, name: `${id} さん`, role, created: "2026-01-01T00:00:00Z", mustChange, salt: "s", iter: 10000, hash: "h" };
   if (inbox !== undefined) user.inbox = inbox;
-  env.ACCOUNTS.store.set(`user:${id}`, { value: JSON.stringify(user), metadata: { name: user.name, created: user.created, role, inbox: !!inbox } });
+  env.ACCOUNTS.store.set(`user:${id}`, { value: JSON.stringify(user), metadata: { name: user.name, created: user.created, role, inbox: !!inbox, mustChange } });
   const token = `sl_${id}.${"A".repeat(43)}`;
   const now = Date.now();
   env.ACCOUNTS.store.set(`sess:${id}:${await sha256hex(token)}`, { value: JSON.stringify({ created: now, seen: now }) });
@@ -1454,6 +1454,7 @@ test("既存の問い合わせは未対応・担当者なしで，既読・担�
   const admin = await loginAs("boss", "admin");
   const helper = await loginAs("helper", "editor", { inbox: true });
   await loginAs("writer", "editor");
+  await loginAs("newbie", "editor", { inbox: true, mustChange: true });
   const key = oldMessage(env.MESSAGES, Date.now(), 1);
   const path = "/messages/" + encodeURIComponent(key);
   const change = (token, body) => call(path, { method: "PATCH", token, body });
@@ -1462,6 +1463,8 @@ test("既存の問い合わせは未対応・担当者なしで，既読・担�
   assert.equal(list.items[0].status, "open");
   assert.equal(list.items[0].assignee, null);
   assert.equal((await change(admin, { assignee: "writer" })).status, 400);
+  assert.equal((await change(admin, { assignee: "newbie" })).status, 400);
+  assert.deepEqual((await call(path, { token: admin })).data.assignees, list.assignees);
   assert.equal((await change(helper, { assignee: "helper" })).status, 403);
   assert.equal((await change(helper, { status: "invalid" })).status, 400);
   assert.equal((await change(admin, { assignee: "helper" })).status, 200);
@@ -1535,8 +1538,8 @@ test("3日後・7日後は担当者なしの未対応だけをまとめ，失敗
   const email = "team@example.com";
   addresses.set(email, new Date().toISOString());
   await call("/notifications", { token, method: "POST", body: { email } });
-  const now = Date.now();
-  let time = now;
+  const start = Date.parse("2026-12-28T09:00:00+09:00");
+  let time = start - 3600000;
   t.mock.method(Date, "now", () => time);
   for (let i = 0; i < 4; i++) await send(goodBody({ token: "token-" + i }), { ip: "203.0.113." + (i + 1) });
   const keys = messagePuts();
@@ -1548,10 +1551,10 @@ test("3日後・7日後は担当者なしの未対応だけをまとめ，失敗
   await change(1, { status: "working" });
   assert.equal(sent.length, 4);
   sent.length = 0;
-  time = now + 3 * DAY_MS - 1;
+  time = start + 3 * DAY_MS - 1;
   await worker.scheduled({}, env);
   assert.equal(sent.length, 0);
-  time = now + 3 * DAY_MS;
+  time = start + 3 * DAY_MS;
   failed.add(email);
   await worker.scheduled({}, env);
   failed.clear();
@@ -1559,7 +1562,7 @@ test("3日後・7日後は担当者なしの未対応だけをまとめ，失敗
   await worker.scheduled({}, env);
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /3日.*2件/);
-  time = now + 7 * DAY_MS;
+  time = start + 7 * DAY_MS;
   failed.add(email);
   await worker.scheduled({}, env);
   failed.clear();
@@ -1568,4 +1571,24 @@ test("3日後・7日後は担当者なしの未対応だけをまとめ，失敗
   await worker.scheduled({}, env);
   assert.equal(sent.length, 2);
   assert.match(sent[1].text, /7日.*1件/);
+});
+
+test("導入初日の朝9時に，受付後の最初の朝9時から7日目の既存分を通知する", async (t) => {
+  const { addresses, sent } = fakeEmail();
+  const time = Date.parse("2026-12-28T09:00:00+09:00");
+  t.mock.method(Date, "now", () => time);
+  const token = await loginAs("boss", "admin");
+  const email = "team@example.com";
+  addresses.set(email, new Date(time).toISOString());
+  await call("/notifications", { token, method: "POST", body: { email } });
+  // 前週の朝9時の直前は7日目，ちょうど9時なら翌日が起点で6日目
+  oldMessage(env.MESSAGES, time - 7 * DAY_MS - 1, 1);
+  oldMessage(env.MESSAGES, time - 7 * DAY_MS, 2);
+  oldMessage(env.MESSAGES, time - 8 * DAY_MS - 1, 3);
+  await worker.scheduled({}, env);
+  await worker.scheduled({}, env);
+  assert.deepEqual(sent.map((m) => m.text.split("\n")[0]), [
+    "未対応のお問い合わせ（受付から3日）が1件あります．",
+    "未対応のお問い合わせ（受付から7日）が1件あります．",
+  ]);
 });
