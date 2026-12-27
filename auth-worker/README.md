@@ -115,6 +115,25 @@ Cloudflare の Worker の画面 →「設定（Settings）」→「変数とシ�
 - **読めるのは，管理者と「お問い合わせ担当」の人だけ．** 編集者は，管理者が編集画面の「アカウント」→「編集」で「お問い合わせ担当にする」にチェックを入れたときだけ読める．ニュースやメンバーの編集ができても，それだけでは読めない．GitHub でログインした人は読めない（ID とパスワードでログインする）．確かめるのは Worker なので，画面を書き換えても読めない．
 - 返信し終えて要らなくなったものは，編集画面で削除する（フォームにも「対応が終わって不要になったものは削除します」と書いてある）．
 
+#### 6-1. 担当者と対応状況
+
+管理者は「お問い合わせ」の一覧で担当者を選ぶとその場で保存できる．「担当者なし」で解除する．詳細画面では管理者が担当者と対応状況をまとめて保存できる．お問い合わせを読む権限のある編集者も「未対応」「対応中」「対応完了」を変更できる．詳細を開いて既読にしたり未読に戻したりしても，担当者と対応状況は変わらない．
+
+対応状況・担当者・通知先・送信待ちの記録は SQLite の Durable Object `Inbox` に置く．既存の問い合わせは未対応・担当者なしで表示する．担当者のアカウントを削除したり閲覧権限を外したりすると，担当者なしとして扱う．問い合わせの削除時は，対応状況とその問い合わせの送信待ちも消す．
+
+#### 6-2. Cloudflare Email Sending で通知を送る（#157）
+
+1. Worker と同じ Cloudflare アカウントで，Cloudflare DNS を使っている研究室のドメインを用意する．[Email Sending の設定手順](https://developers.cloudflare.com/email-service/get-started/send-emails/) に従い，Email Service → Email Sending で送信元ドメインを登録する．Cloudflare が追加する DNS レコードを確認し，ドメインの確認が済むまで待つ．
+2. [宛先の追加](https://developers.cloudflare.com/api/email-routing/addresses/methods/create/) と [確認状態の取得](https://developers.cloudflare.com/api/email-routing/addresses/methods/list/) に使う API トークンを作る．対象はこのアカウントだけに絞り，Account → Email Routing Addresses → Edit（Write）を許可する．アクセス解析の `CF_API_TOKEN` は読み取り専用のまま使う．
+3. Worker の Settings → Variables and Secrets で `CF_EMAIL_TOKEN`（Secret）にそのトークンを入れる．`CF_ACCOUNT_ID`（Text）は同じアカウントの ID を使う．`EMAIL_FROM`（Text）に登録したドメインの送信元アドレス（例 `notice@lab.example.org`）を入れる．`ALLOWED_RETURN` の先頭を公開中の編集画面の URL にする．メールのリンクにはこの URL に `#/inbox` を足したものを使う．
+4. [GitHub Actions からデプロイする](#github-actions-からデプロイする) 手順で公開する．`wrangler.production.toml` が `EMAIL`（送信），`INBOX`（Durable Object），毎朝9時（日本時間）の Cron Trigger を設定する．[Cloudflare の Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) は UTC で動くので，`0 0 * * *` を使う．
+5. 管理者が「お問い合わせ」→「通知設定」で研究室の通知先を追加する．新しい宛先には Cloudflare が確認メールを送る．受信者が確認リンクを開き，管理者が通知設定を開き直して「確認済み」を確かめる．既に同じアカウントで確認済みの宛先はすぐ使える．無料プランで送れるのは確認済みの宛先だけ．「削除」はこのサイトの通知を止め，Cloudflare 側の宛先登録は残す．
+6. テスト用の問い合わせを1件送り，通知先に件数と編集画面へのリンクが届くことを確かめる．通知メールには問い合わせの件名・氏名・連絡先・本文を載せない．
+
+新着は受付直後に送る．受付後に初めて迎える朝9時（日本時間）を0日目とし，3日後・7日後の朝9時に，担当者がいない未対応の問い合わせを段階ごとにまとめる．月曜の朝8時に届いたものは月曜を0日目に，朝9時以降に届いたものは火曜を0日目にする．送信時に宛先を再確認し，確認待ちの宛先には送信しない．送信に失敗した分は次の朝9時に再試行する．担当者が決まったり対応を始めたりしたものは未対応通知の再送から外す．
+
+届かないときは，通知設定の確認状態，送信元ドメイン，`EMAIL_FROM`，`CF_EMAIL_TOKEN` の権限を確認する．Workers Logs の `inbox_notification` には失敗した段階（新着は0，未対応は3・7，宛先確認は `verification`）だけを記録する．
+
 ### 7. ログインIDとパスワードでログインできるようにする（Workers KV．無料）
 GitHub のアカウントがない人も，ログインIDとパスワードで編集画面に入れるようにする．保存は，この Worker が「研究室の GitHub の鍵」を使って代わりに行う（ブラウザには鍵を渡さない）．
 
@@ -279,7 +298,9 @@ Worker 全体の呼び出し回数やエラーの数は，同じ画面の「Metr
 | `GITHUB_CLIENT_SECRET` | Secret | Cloudflare の画面 | GitHub でログイン（3，11） |
 | `GITHUB_APP_PRIVATE_KEY` | Secret | Cloudflare の画面 | GitHub App の秘密鍵．研究室の GitHub への読み書き（3，11） |
 | `GITHUB_APP_ID` | Text | Cloudflare の画面 | （なくてもよい）GitHub App の App ID．入れないときは `GITHUB_CLIENT_ID` で名乗る（11） |
-| `CF_ACCOUNT_ID`・`CF_SITE_TAG`・`SITE_HOST` | Text | Cloudflare の画面 | アクセス解析（5） |
+| `CF_ACCOUNT_ID`・`CF_SITE_TAG`・`SITE_HOST` | Text | Cloudflare の画面 | アクセス解析（5）．`CF_ACCOUNT_ID` は通知にも使う |
+| `CF_EMAIL_TOKEN`・`EMAIL_FROM` | Secret・Text | Cloudflare の画面 | 宛先の確認・送信元（6-2） |
+| `EMAIL`・`INBOX` | Email Sending・Durable Object | `wrangler.production.toml` | お問い合わせの通知・対応状況（6-2） |
 | `CF_API_TOKEN` | Secret | Cloudflare の画面 | アクセス解析（5） |
 | `GITHUB_TOKEN` | Secret | Cloudflare の画面 | GitHub App に切り替える前の鍵（PAT）．`GITHUB_APP_PRIVATE_KEY` があるときは使わない（7，11） |
 | `GITHUB_TOKEN_EXPIRES` | Text | Cloudflare の画面 | PAT の期限（7）．GitHub App に切り替えたら消す |

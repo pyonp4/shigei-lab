@@ -186,7 +186,7 @@ h2 { font-size: 20px; margin: 32px 0 12px; }
 .field { margin: 0 0 14px; border: 0; padding: 0; min-width: 0; }
 .field > label, .field legend { display: block; font-weight: 700; margin-bottom: 4px; padding: 0; }
 .field .hint { margin: 0 0 4px; }
-input[type="text"], input[type="date"], input[type="search"], input[type="password"], input:not([type]), textarea, select {
+input[type="text"], input[type="date"], input[type="search"], input[type="password"], .inbox__form input[type="email"], input:not([type]), textarea, select {
   width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: inherit; background: var(--bg);
 }
 textarea { resize: vertical; line-height: 1.6; }
@@ -480,17 +480,48 @@ input[type="date"] { max-width: 16em; }
 .faq p { margin: 0 0 12px; }
 
 /* メニューの件数 */
-.side a .side__badge { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+.side a .side__badge { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
 
 /* お問い合わせ */
-.badge--new { margin: 0 8px 0 0; background: var(--danger); color: #fff; font-weight: 700; }
+.badge--new { flex-shrink: 0; margin: 0 8px 0 0; background: var(--accent); color: #fff; font-weight: 700; }
 .inbox { margin: 0; padding: 0; list-style: none; }
 .inbox__item + .inbox__item { border-top: 1px solid var(--line); }
-.inbox__item a { display: grid; gap: 2px; padding: 12px 8px; color: inherit; text-decoration: none; border-radius: 6px; }
-.inbox__item a:hover { background: var(--bg-sub); }
+.inbox__head { align-items: center; }
+.inbox__head h1 { margin: 0; }
+.inbox__head .btn { padding: 6px 12px; }
+.inbox-panel .count { color: #43536c; font-weight: 700; }
+.inbox__labels, .inbox__item {
+  display: grid; grid-template-columns: minmax(0, 1fr) 130px 185px;
+  align-items: center; gap: 12px; padding: 16px 8px 16px 14px;
+}
+.inbox__labels { padding-block: 10px; background: var(--bg-sub); color: var(--text-sub); font-size: 14px; font-weight: 700; }
+.inbox__item.is-open { background: #fff9e9; box-shadow: inset 4px 0 #da910e; }
+.inbox__item a { display: grid; gap: 2px; min-width: 0; color: inherit; text-decoration: none; }
+.inbox__item a:hover .inbox__subject { color: var(--accent); }
+.inbox__status, .inbox__recipient .badge { width: max-content; margin: 0; padding: 2px 12px; font-size: 14px; font-weight: 700; }
+.inbox__status.badge--award { background: #ffdf8a; color: #593700; }
+.inbox__item select { min-height: 44px; min-width: 0; font-size: 15px; }
+.inbox__item .unassigned { border-color: #c49541; color: #784800; font-weight: 700; }
+.inbox__form { display: flex; align-items: flex-end; gap: 16px; }
+.inbox__form .field { flex: 1; margin: 0; }
+.inbox__form + .hint { margin-bottom: 4px; }
+.inbox__form select, .inbox__form input { min-height: 44px; }
+.inbox__recipient { display: grid; grid-template-columns: 1fr 120px auto; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 14px 0; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .inbox-panel { padding: 16px; }
+  .inbox-panel .panel__head { gap: 4px; }
+  .inbox-panel .count { font-size: 13px; }
+  .inbox__labels { display: none; }
+  .inbox__item { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 14px 10px 14px 12px; }
+  .inbox__item a, .inbox__recipient span:first-child { grid-column: 1 / -1; }
+  .inbox__item .inbox__subject { white-space: normal; overflow-wrap: anywhere; }
+  .inbox__form { flex-direction: column; align-items: stretch; gap: 10px; }
+  .inbox__recipient { grid-template-columns: 1fr auto; }
+  .message__actions .btn:first-child { width: 100%; }
+}
 .inbox__top { display: flex; align-items: center; min-width: 0; }
 .inbox__subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent-dark); text-decoration: underline; }
-.inbox__item.is-unread .inbox__subject { font-weight: 700; }
+.inbox__item.is-open .inbox__subject, .inbox__item.is-unread .inbox__subject { font-weight: 700; }
 .inbox__meta { color: var(--text-sub); font-size: 13px; }
 .message__meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0 0 16px; }
 .message__meta dt { color: var(--text-sub); font-weight: 700; }

@@ -39,6 +39,17 @@ class_name = "LoginLimiter"
 name = "CONTACT_QUOTA"
 class_name = "ContactQuota"
 
+[[durable_objects.bindings]]
+name = "INBOX"
+class_name = "Inbox"
+
+[[send_email]]
+name = "EMAIL"
+
+[triggers]
+# 毎朝9時（日本時間）は UTC の0時
+crons = ["0 0 * * *"]
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ContactQuota"]
@@ -46,4 +57,8 @@ new_sqlite_classes = ["ContactQuota"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["LoginLimiter"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Inbox"]
 

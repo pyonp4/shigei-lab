@@ -1,0 +1,50 @@
+import { test, expect } from "./fixtures.js";
+
+test("一覧で担当者を変更・解除し，詳細で対応状況を保存して未読に戻す", async ({ page }) => {
+  await page.goto("admin/?demo#/inbox");
+  const list = page.getByRole("main");
+  const first = list.getByRole("listitem").first();
+  const link = first.getByRole("link");
+  await expect(link).toBeVisible();
+  const title = await first.locator(".inbox__subject").innerText();
+  const assignee = first.getByRole("combobox", { name: /担当者/ });
+  const options = await assignee.getByRole("option").allTextContents();
+  await expect(first.getByText("未読")).toBeVisible();
+  await expect(first.getByText("未対応")).toBeVisible();
+  await assignee.selectOption({ label: options[1] });
+  await expect(assignee).toBeEnabled();
+  await expect(first.getByText("未読")).toBeVisible();
+  await expect(first.getByText("未対応")).toBeVisible();
+  await link.click();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  const detail = page.getByLabel("担当者", { exact: true });
+  await expect(detail.locator("option:checked")).toHaveText(options[1]);
+  await detail.selectOption({ label: options[2] });
+  await page.getByLabel("対応状況").selectOption({ label: "対応中" });
+  await page.getByRole("button", { name: "保存する" }).click();
+  await expect(page.getByRole("status")).toHaveText("保存しました．");
+  await page.getByRole("button", { name: "未読に戻す" }).click();
+  await expect(first.getByText("未読")).toBeVisible();
+  await expect(first.getByText("対応中")).toBeVisible();
+  await expect(assignee.locator("option:checked")).toHaveText(options[2]);
+  await assignee.selectOption({ label: "担当者なし" });
+  await expect(assignee).toBeEnabled();
+  await link.click();
+  await expect(detail.locator("option:checked")).toHaveText("担当者なし");
+  await expect(page.getByLabel("対応状況").locator("option:checked")).toHaveText("対応中");
+});
+
+test("通知先を追加して確認待ちを確かめ，削除する", async ({ page }) => {
+  await page.goto("admin/?demo#/inbox");
+  await page.getByRole("link", { name: "通知設定" }).click();
+  await expect(page.getByText("確認済み")).toBeVisible();
+  const email = "team@example.com";
+  await page.getByLabel("メールアドレス", { exact: true }).fill(email);
+  await page.getByRole("button", { name: "追加する" }).click();
+  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByText("確認待ち")).toBeVisible();
+  await page.getByRole("button", { name: email + "を削除" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "削除する" }).click();
+  await expect(page.getByText(email)).toHaveCount(0);
+  await expect(page.getByText("確認済み")).toBeVisible();
+});
